@@ -1,0 +1,182 @@
+Resources/Info.plist
+  s_70b920bac13fd5::t_ce329d99e8581d 27-28
+  s_70b920bac13fd5::t_6fb5887d80adeb 18-20
+  s_70b920bac13fd5::t_e76ac34694ca5f 32
+  s_7a13d9e97015da::t_6da11bb37efda6 1-17,21-26,29-31,33-34
+Resources/Oreo.md
+  s_70b920bac13fd5::t_fda926f0ce508a 4-13
+  s_70b920bac13fd5::t_6a8b39f935a550 15-30
+  s_70b920bac13fd5::t_c7b46f604140c8 3
+  s_70b920bac13fd5::t_dfd63c1f3cabac 31-42
+  s_70b920bac13fd5::t_cdcf5114a270ed 1-2,14,43-55
+Scripts/build.sh
+  s_70b920bac13fd5::t_14cbf089b70d7b 6,14,44-45,50
+  s_70b920bac13fd5::t_a67f76e18bfe69 4-5,7-13,15-43,46-49,51
+  s_bccbc3f831d1a3::t_38ac2aaf6ff3f3 1-3
+Sources/OreoShot/StatusIcon.swift
+  s_70b920bac13fd5::t_d885830d01bf37 53
+  s_70b920bac13fd5::t_c7b46f604140c8 8-9,19-21
+  s_70b920bac13fd5::t_fda926f0ce508a 56-60
+  s_70b920bac13fd5::t_a52f2975d75fca 4,15-16,25-30,32,34
+  s_70b920bac13fd5::t_2a16836797b892 1-3,5-7,10-14,35-45,48-49,51-52,54-55,66-73
+  s_70b920bac13fd5::t_08ab9b6101f3fe 17-18,22-24,31,33,46-47,62
+  s_70b920bac13fd5::t_dfd63c1f3cabac 50,61,63-65
+Sources/OreoShot/Capture.swift
+  s_70b920bac13fd5::t_11db2678e06a3d 455
+  s_70b920bac13fd5::t_525eb35d4abecb 128,134,180,256-270,288,331-335,353-358,396-409,451,470-472,621,645,659-694,699-700,702-704,738,769-772
+  s_70b920bac13fd5::t_6fb5887d80adeb 446-448
+  s_70b920bac13fd5::t_17693052ac52d8 616-618,632-641,740
+  s_70b920bac13fd5::t_5daeccbdeac4b6 701,713-734,739
+  s_70b920bac13fd5::t_adcd096398fce4 410,412-415,538-540,543,563-574
+  s_70b920bac13fd5::t_2611d13fcfe7ff 19-109,118-127,129-133,135-165,182-217,219-227,230,273-283,306,339,367-387,411,457-460,474-476,478-485,489-529,542,545-562,576-615,623,695-697,705-710
+  s_70b920bac13fd5::t_0e144ff66cfeac 113-117,228-229,469,477,486-488,646-649
+  s_7a13d9e97015da::t_aa25ad15cfc354 1-18,110-112,166-179,181,218,231-255,271-272,284-287,289-305,307-330,336-338,340-352,359-366,388-395,416-445,449-450,452-454,456,461-468,473,530-537,541,544,575,619-620,622,624-631,642-644,650-658,698,711-712,735-737,741-768,773
+Scripts/setup-signing.sh
+  s_70b920bac13fd5::t_14cbf089b70d7b 35-38
+  s_70b920bac13fd5::t_39c858755b8105 1-6,8-12,15-34,39
+  s_70b920bac13fd5::t_00669b6ec91c0d 7,13-14
+Sources/OreoShot/HotKeys.swift
+  s_70b920bac13fd5::t_2ee15eee00483e 72
+  s_70b920bac13fd5::t_0e144ff66cfeac 85-93,168
+  s_70b920bac13fd5::t_0dc5676cc69754 114-133,135-137,140-157,176
+  s_70b920bac13fd5::t_683332f7be769e 4-71,74-84,94-105,160-165
+  s_70b920bac13fd5::t_1d4aa13c67b1c7 139
+  s_bccbc3f831d1a3::t_02bff94f9bf246 1-3,73,106-113,134,138,158-159,166-167,169-175,177-180
+Scripts/Icon.swift
+  s_70b920bac13fd5::t_111e2b2e6771c3 2-38
+Sources/OreoShot/Canvas.swift
+  s_70b920bac13fd5::t_3351c5b221da2a 254-257
+  s_70b920bac13fd5::t_65934d6add7d52 12-252,289-345
+  s_bccbc3f831d1a3::t_7243a942781636 1-11,253,258-288,346-469
+Sources/OreoShot/Artwork.swift
+  s_70b920bac13fd5::t_2177272d5ad6a5 88-250,252-322
+  s_70b920bac13fd5::t_17693052ac52d8 251
+  s_7a13d9e97015da::t_da5aa0f23179e3 1-87,323-326
+Sources/OreoShot/Crop.swift
+  s_70b920bac13fd5::t_de133eaeb56fa6 1-127,129-132,136,138-153,155-159
+  s_70b920bac13fd5::t_5daeccbdeac4b6 128,133-135,137,154
+Scripts/test.sh
+  s_70b920bac13fd5::t_de133eaeb56fa6 6
+README.md
+  s_70b920bac13fd5::t_5591084e879be8 8
+  s_70b920bac13fd5::t_14cbf089b70d7b 83-97
+  s_70b920bac13fd5::t_e76ac34694ca5f 3,11-17,35,48-50,52-55,57-60,77
+  s_70b920bac13fd5::t_ce329d99e8581d 7,9
+  s_70b920bac13fd5::t_d885830d01bf37 26,80-81
+  s_70b920bac13fd5::t_cde5b6b655d47f 28-29
+  s_70b920bac13fd5::t_29032940c2aa1a 51,56
+  s_70b920bac13fd5::t_f891a74af4f789 22,36-47,69
+  s_70b920bac13fd5::t_10044ba3131206 27,30
+  s_70b920bac13fd5::t_284c50409e18a8 99
+Sources/OreoShot/Application.swift
+  s_70b920bac13fd5::t_e23f898272b5c2 206-207
+  s_70b920bac13fd5::t_ce329d99e8581d 20-21,82
+  s_70b920bac13fd5::t_2ee15eee00483e 60-67,123,224
+  s_70b920bac13fd5::t_88f4a9daf683fa 3,14,106,135,140,154-182,196
+  s_70b920bac13fd5::t_3351c5b221da2a 209-211
+  s_70b920bac13fd5::t_d885830d01bf37 133-134,136-139
+  s_70b920bac13fd5::t_5591084e879be8 9,27-58,78,83-86,208
+  s_70b920bac13fd5::t_712131b673249b 11,184
+  s_70b920bac13fd5::t_55583e4b58f246 197-204
+  s_70b920bac13fd5::t_6c94c3cfeb114f 105,150-151
+  s_bccbc3f831d1a3::t_86e559f6e479d7 1-2,4-8,10,12-13,15-19,22-26,59,68-77,79-81,87-104,107-122,124-132,141-149,152-153,183,185-195,205,212-223,225-235
+Sources/OreoShot/Studio.swift
+  s_70b920bac13fd5::t_5ae2c24e522728 7,24,102-103,174-179,234,424,431
+  s_70b920bac13fd5::t_29032940c2aa1a 263
+  s_70b920bac13fd5::t_5591084e879be8 22,66-67,170-171
+  s_70b920bac13fd5::t_2ee15eee00483e 202-217,378
+  s_70b920bac13fd5::t_0e144ff66cfeac 119-120,123,126-131,139,152,299-303,317-320
+  s_70b920bac13fd5::t_0dc5676cc69754 2,29,32-34,68-74,421-423,425-430,432-434,445-453
+  s_70b920bac13fd5::t_11db2678e06a3d 4,9-16,44-64
+  s_70b920bac13fd5::t_88f4a9daf683fa 30,76-77,79-81,229,264-298,304-316,321-323
+  s_70b920bac13fd5::t_6c94c3cfeb114f 35-38,88-101,104-118,121-122,124-125,132-138,140-151,153-155
+  s_b0f310d60b4405::t_503454e4bf9416 1,3,5-6,8,17-21,23,25-28,31,39-43,65,75,78,82-87,156-169,172-173,180-201,218-228,230-233,235-262,324-377,379-420,435-444,454-494
+Tests/Regression.swift
+  s_70b920bac13fd5::t_6fb5887d80adeb 311,316
+  s_70b920bac13fd5::t_e23f898272b5c2 88,119-134
+  s_70b920bac13fd5::t_453a9d5e1533b9 92-93,135-139,141-179,183-263,265-272
+  s_70b920bac13fd5::t_b3e0967b344dcd 359-390
+  s_70b920bac13fd5::t_29032940c2aa1a 737,742,744-745,752-756
+  s_70b920bac13fd5::t_c5ad17af82122d 757-773
+  s_70b920bac13fd5::t_acf491ba91f45e 2,96,99,101,556-581,584-586,640-642,690-736,738-741,743,746-751,817-880,883,886-887,889
+  s_70b920bac13fd5::t_8d8e571783e8a2 678-686
+  s_70b920bac13fd5::t_ba84c328df0939 888
+  s_70b920bac13fd5::t_a97c4a68a7cf02 180-182
+  s_70b920bac13fd5::t_28c78965dacc78 140,264
+  s_70b920bac13fd5::t_cde5b6b655d47f 3,97,312-315,317-349,587-639
+  s_70b920bac13fd5::t_36d8db3ec8853b 98,643-677,687-689,797-806
+  s_7a13d9e97015da::t_6fecd3db009613 1,4-87,89-91,94-95,100,102-118,273-310,350-358,391-555,582-583,774-796,807-816,881-882,884-885,890-891
+Sources/OreoShot/ClipEncoder.swift
+  s_70b920bac13fd5::t_247c8460e11477 1-5,7,9-247
+  s_70b920bac13fd5::t_29032940c2aa1a 6,8
+Sources/OreoShot/Recording.swift
+  s_70b920bac13fd5::t_da9b5d89f77d9b 1-5,7-35,38-73,75-89,91-93,101-148,168-187,192-194,196-198,200-201,203-211,216-221,223-229
+  s_70b920bac13fd5::t_ba84c328df0939 90,100
+  s_70b920bac13fd5::t_acf491ba91f45e 6
+  s_70b920bac13fd5::t_0e144ff66cfeac 36-37,74,94-99,149-167,188-191,195,199,202,212-215,222
+Sources/OreoShot/CaptureTools.swift
+  s_70b920bac13fd5::t_0e144ff66cfeac 138-139
+  s_70b920bac13fd5::t_29032940c2aa1a 95
+  s_70b920bac13fd5::t_3351c5b221da2a 4,82-85
+  s_70b920bac13fd5::t_5daeccbdeac4b6 43
+  s_70b920bac13fd5::t_88f4a9daf683fa 5,115-137,140-151
+  s_bccbc3f831d1a3::t_718cda585fad69 1-3,6-42,44-81,86-94,96-114,152-183
+Sources/OreoShot/Workspace.swift
+  s_70b920bac13fd5::t_6c94c3cfeb114f 519-542
+  s_70b920bac13fd5::t_284c50409e18a8 553-555
+  s_70b920bac13fd5::t_89ea89efbb1df0 459-461,468
+  s_70b920bac13fd5::t_11db2678e06a3d 1,488,504-516,544-548,550-552
+  s_70b920bac13fd5::t_cde5b6b655d47f 549
+  s_70b920bac13fd5::t_eeb3b835660d22 92-121
+  s_70b920bac13fd5::t_e2bb6365e0ddc7 217,451-458,462-467,469-478,481-482,484-487,489-500,563
+  s_70b920bac13fd5::t_29032940c2aa1a 193
+  s_70b920bac13fd5::t_0dc5676cc69754 218,262
+  s_70b920bac13fd5::t_2ee15eee00483e 135-149,230,317-324
+  s_70b920bac13fd5::t_55583e4b58f246 479-480,483
+Sources/OreoShot/Pin.swift
+  s_70b920bac13fd5::t_0dc5676cc69754 10-126
+.gitignore
+  s_70b920bac13fd5::t_73121bab926061 1-4
+Package.swift
+  s_70b920bac13fd5::t_e2238a045d1845 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "b4cf087fc6dc72ca745f0583623804198d56e8c6",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_7a13d9e97015da": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a6-0006-72e1-b508-3e17fb62ff02",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_b0f310d60b4405": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_4qdxyi8u88wt",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_bccbc3f831d1a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd7-e4e6-77e0-baa1-90b34e363d5c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
