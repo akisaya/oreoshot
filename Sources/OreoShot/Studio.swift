@@ -1,0 +1,494 @@
+import AppKit
+import Combine
+import ImageIO
+import ServiceManagement
+import UniformTypeIdentifiers
+
+enum Popover { case history, pins }
+
+protocol LoginItemService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItemService {}
+
+@MainActor
+final class Studio: ObservableObject {
+    let editor = Editor()
+    private let hotKeys = HotKeys()
+    private let session = CaptureSession()
+    private var presentEditor: (() -> Void)?
+    weak var window: NSWindow?
+    weak var settingsPanel: SettingsPanel?
+    @Published var current: Shot?
+    @Published private(set) var recent: [Shot] = []
+    @Published private(set) var pins: [PinWindow] = []
+    @Published private(set) var pinsHidden = false
+    @Published private(set) var busy = false { didSet { refreshPinEscape() } }
+    @Published private(set) var recording: ScreenRecording?
+    @Published private(set) var toast: String?
+    @Published var popover: Popover? { didSet { refreshPinEscape() } }
+    private var trackingMenu = false
+    private var menuObservers = Set<AnyCancellable>()
+    @Published private(set) var shortcuts = ShortcutSettings.load()
+    @Published private(set) var editingShortcut: Shortcut?
+    @Published private(set) var shortcutError: String?
+    private var keyMonitor: Any?
+    @Published private(set) var unavailable: [Shortcut] = []
+    @Published var showCursor = UserDefaults.standard.bool(forKey: "showCursor") {
+        didSet { UserDefaults.standard.set(showCursor, forKey: "showCursor") }
+    }
+    private var toastTask: Task<Void, Never>?
+    private let loginItem: LoginItemService
+    @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
+
+    init(loginItem: LoginItemService = SMAppService.mainApp) {
+        self.loginItem = loginItem
+    }
+
+    func refreshLoginStatus() {
+        let status = loginItem.status
+        if status != loginStatus { loginStatus = status }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) throws {
+        refreshLoginStatus()
+        guard enabled != (loginStatus == .enabled) else { return }
+        // A service awaiting approval is already registered. Only the user can enable it.
+        guard loginStatus != .requiresApproval else { return }
+        defer { refreshLoginStatus() }
+        if enabled { try loginItem.register() }
+        else { try loginItem.unregister() }
+    }
+
+    func start(presentEditor: @escaping () -> Void) {
+        self.presentEditor = presentEditor
+        hotKeys.dismissPin = { [weak self] in self?.dismissHoveredPin(at: NSEvent.mouseLocation) }
+        for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
+            NotificationCenter.default.publisher(for: name).sink { [weak self] note in
+                self?.trackingMenu = note.name == NSMenu.didBeginTrackingNotification
+                self?.refreshPinEscape()
+            }.store(in: &menuObservers)
+        }
+        hotKeys.trigger = { [weak self] key in
+            guard let self else { return }
+            if let recording = self.recording, key == .capture {
+                if recording.started != nil { recording.stop() }
+                return
+            }
+            guard !self.busy, NSApp.modalWindow == nil, self.window?.attachedSheet == nil else { return }
+            switch key {
+            case .capture: self.capture()
+            case .pinClipboard: self.clipboard(pin: true)
+            case .togglePins: self.togglePins()
+            }
+        }
+        unavailable = hotKeys.bind(shortcuts)
+    }
+
+    func shortcutLabel(_ action: Shortcut) -> String {
+        unavailable.contains(action) ? "" : shortcuts.values[action]?.label ?? ""
+    }
+
+    func editShortcut(_ action: Shortcut) {
+        let cancel = editingShortcut == action
+        cancelShortcut()
+        guard !cancel else { return }
+        editingShortcut = action
+        _ = hotKeys.bind(ShortcutSettings(values: [:]))
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let action = self.editingShortcut,
+                  let panel = self.settingsPanel, event.window === panel else { return event }
+            guard !event.isARepeat else { return nil }
+            switch event.keyCode {
+            case 53: self.cancelShortcut()
+            case 51, 117: self.updateShortcut(action, to: nil)
+            default:
+                if let combo = KeyCombo(event) {
+                    self.updateShortcut(action, to: combo)
+                } else {
+                    self.shortcutError = "请加上 ⌃、⌥ 或 ⌘，也可以单独使用 F 键"
+                }
+            }
+            return nil
+        }
+    }
+
+    private func endShortcutInput() {
+        if let monitor = keyMonitor { NSEvent.removeMonitor(monitor) }
+        keyMonitor = nil
+        editingShortcut = nil
+        shortcutError = nil
+    }
+
+    func cancelShortcut() {
+        let needsRebind = keyMonitor != nil
+        endShortcutInput()
+        if needsRebind { unavailable = hotKeys.bind(shortcuts) }
+    }
+
+    private func updateShortcut(_ action: Shortcut, to combo: KeyCombo?) {
+        if let combo, let reason = shortcuts.conflict(combo, for: action) {
+            shortcutError = reason
+            return
+        }
+        var candidate = shortcuts
+        candidate.values[action] = combo
+        endShortcutInput()
+        let failed = hotKeys.bind(candidate)
+        if failed.contains(action) {
+            unavailable = hotKeys.bind(shortcuts)
+            shortcutError = "快捷键已被占用，已保留原设置"
+            return
+        }
+        shortcuts = candidate
+        unavailable = failed
+        shortcuts.save()
+    }
+
+    func restoreShortcuts() {
+        endShortcutInput()
+        shortcuts = .standard
+        unavailable = hotKeys.bind(shortcuts)
+        shortcuts.save()
+    }
+
+    func example() {
+        let path = Bundle.main.url(forResource: "Fuji", withExtension: "png") ?? URL(fileURLWithPath: "Resources/Fuji.png")
+        guard let photo = Self.load(path) else { return }
+        let marks = [
+            Mark(tool: .arrow, color: .white, width: 7, points: [CGPoint(x: 1194, y: 145), CGPoint(x: 1003, y: 227)]),
+            Mark(tool: .text, color: .white, width: 7.7, points: [CGPoint(x: 1214, y: 88)], text: "富士山"),
+            Mark(tool: .ellipse, color: .white, width: 6, points: [CGPoint(x: 1065, y: 562), CGPoint(x: 1400, y: 748)])
+        ]
+        switchTo(Shot("标注示例", photo: photo, marks: marks))
+    }
+
+    func show() {
+        if current == nil { example() }
+        presentEditor?()
+    }
+
+    func showSettings() {
+        guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
+        popover = nil
+        settingsPanel?.present()
+    }
+
+    func notify(_ text: String) {
+        toastTask?.cancel()
+        toast = text
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { toast = nil }
+        }
+    }
+
+    func warn(_ title: String, _ details: String, settings: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = details
+        alert.addButton(withTitle: settings ? "打开系统设置" : "好")
+        if settings { alert.addButton(withTitle: "取消") }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn && settings {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        }
+    }
+
+    func switchTo(_ shot: Shot) {
+        editor.cancelCrop()
+        editor.canvas?.commitText()
+        popover = nil
+        current?.selected = nil
+        current = shot
+        editor.setZoom(1)
+        toast = nil
+    }
+
+    func remember(_ shot: Shot) {
+        recent.removeAll { $0 === shot }
+        recent.insert(shot, at: 0)
+        // Large screenshots can be tens of MB. Keep the history bounded by both count and pixel size.
+        var bytes = 0
+        recent = Array(recent.prefix(10).prefix { entry in
+            bytes += entry.original.pixels.bytesPerRow * entry.original.pixels.height
+            return bytes <= 320 * 1024 * 1024 || entry === shot
+        })
+    }
+
+    func clearHistory() {
+        let clearCurrent = recent.contains { $0 === current }
+        recent.removeAll()
+        popover = nil
+        if clearCurrent { example() }
+    }
+
+    func capture(full: Bool = false, record: Bool = false) {
+        guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
+        let displays = CaptureDisplay.connected
+        guard !displays.isEmpty else { return }
+        let pointer = NSEvent.mouseLocation
+        if settingsPanel?.isVisible == true { settingsPanel?.close() }
+        popover = nil
+        editor.canvas?.commitText()
+        busy = true
+        let restore = window?.isVisible == true && window?.isMiniaturized == false
+        Task { [self] in
+            let previousAnimation = window?.animationBehavior
+            window?.animationBehavior = .none
+            if restore { window?.orderOut(nil) }
+            defer {
+                busy = false
+                if let previousAnimation { window?.animationBehavior = previousAnimation }
+            }
+            do {
+                let cursor = showCursor
+                let readImage: CaptureSession.ReadImage = { region in
+                    guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
+                    return Photo(try await region.capture(cursor: cursor))
+                }
+                if full {
+                    guard let display = displays.first(where: { $0.frame.contains(pointer) }),
+                          let entire = display.region(display.bounds) else { throw CaptureError.display }
+                    let photo = try await readImage(entire)
+                    deliver(Shot("全屏截图", photo: photo, placement: entire.placement), to: .edit)
+                    return
+                }
+                let visiblePins = pins.filter(\.isVisible)
+                visiblePins.forEach { $0.orderOut(nil) }
+                let outcome = await withCheckedContinuation { continuation in
+                    session.show(displays, windows: CaptureWindow.visible(), recording: record ? .defaultFormat : nil,
+                                 readImage: readImage) { continuation.resume(returning: $0) }
+                }
+                defer { visiblePins.forEach { $0.orderFrontRegardless() } }
+                switch outcome {
+                case .cancelled:
+                    if restore { show() }
+                case .failed(let error):
+                    throw error
+                case .record(let region, let format):
+                    guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
+                    try await recordClip(region, format: format)
+                    if restore { show() }
+                case .completed(let shot, let destination):
+                    deliver(shot, to: destination)
+                }
+            } catch {
+                if restore { show() }
+                if !CGPreflightScreenCaptureAccess() {
+                    // Show system UI only after dismissing the above-all-windows overlay.
+                    if CGRequestScreenCaptureAccess() { return }
+                    warn("需要屏幕录制权限", "请在“隐私与安全性 → 录屏与系统录音”中允许 OreoShot，然后完全退出并重新打开应用。若开关已打开，尝试移除旧条目并重新添加当前应用。", settings: true)
+                } else {
+                    warn("未能完成捕捉", error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func recordClip(_ region: CaptureRegion, format: RecordingFormat) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("OreoShot." + format.rawValue)
+        let controller = ScreenRecording(region: region, format: format)
+        do {
+            recording = controller
+            defer { recording = nil }
+            guard try await controller.run(url: file, makeFilter: region.filter) else { return }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [format.type]
+        panel.canCreateDirectories = true
+        let date = DateFormatter()
+        date.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        panel.nameFieldStringValue = "OreoShot \(date.string(from: Date())).\(format.rawValue)"
+        let bytes = (try file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        panel.message = (controller.interruptionMessage == nil ? "保存录屏" : "录制中断，可保存已录制部分")
+            + "  ·  " + format.rawValue.uppercased() + "  ·  " + size
+        while panel.runModal() == .OK, let target = panel.url {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    let data = try Data(contentsOf: file, options: .alwaysMapped)
+                    try data.write(to: target, options: .atomic)
+                }.value
+                notify("录屏已保存 · " + size)
+                return
+            } catch { warn("无法保存录屏，请重新选择位置", error.localizedDescription) }
+        }
+    }
+
+    func deliver(_ shot: Shot, to destination: Destination) {
+        remember(shot)
+        switchTo(shot)
+        if destination == .edit { show() }
+        else { output(destination) }
+    }
+
+    static func load(_ url: URL) -> Photo? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = metadata[kCGImagePropertyPixelWidth] as? Int,
+              let height = metadata[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, Double(width) * Double(height) <= 100_000_000 else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: max(width, height)]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(Photo.init)
+    }
+
+    func openImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.canChooseDirectories = false
+        panel.prompt = "打开"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    }
+
+    func open(_ url: URL) {
+        guard let photo = Self.load(url) else {
+            warn("无法打开图片", "请使用有效的图片文件，且图片不超过 1 亿像素。")
+            return
+        }
+        deliver(Shot(url.lastPathComponent, photo: photo), to: .edit)
+    }
+
+    func clipboard(pin: Bool) {
+        guard let image = NSImage(pasteboard: .general),
+              let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            if window?.isVisible == true { notify("剪贴板里没有图片") }
+            else { warn("剪贴板里没有图片", "请先复制一张图片，再使用剪贴板贴图。") }
+            return
+        }
+        let shot = Shot("剪贴板图片", photo: Photo(pixels))
+        if pin {
+            remember(shot)
+            addPin(shot, pixels: pixels)
+        } else { deliver(shot, to: .edit) }
+    }
+
+    func output(_ destination: Destination) {
+        if editor.crop != nil && !editor.applyCrop() { return }
+        editor.canvas?.commitText()
+        guard let shot = current else { return }
+        guard let image = shot.photo.render(shot.marks) else {
+            warn("无法生成图片", "图片过大或可用内存不足。")
+            return
+        }
+        switch destination {
+        case .edit: show()
+        case .pin:
+            addPin(shot, pixels: image)
+            window?.orderOut(nil)
+        case .copy: copy(image)
+        case .save: save(image)
+        }
+    }
+
+    func copy(_ image: CGImage) {
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        let paste = NSPasteboard.general
+        paste.clearContents()
+        paste.setData(png, forType: .png)
+        if let tiff = rep.tiffRepresentation { paste.setData(tiff, forType: .tiff) }
+        notify("已复制到剪贴板")
+    }
+
+    func save(_ image: CGImage) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        panel.nameFieldStringValue = "OreoShot \(formatter.string(from: Date())).png"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: url, options: .atomic)
+            notify("已保存 \(url.lastPathComponent)")
+        } catch { warn("保存失败", error.localizedDescription) }
+    }
+
+    private func hoveredPin(at point: CGPoint) -> PinWindow? {
+        guard !pins.isEmpty, !pinsHidden, !busy, !trackingMenu, popover == nil, settingsPanel?.isKeyWindow != true,
+              NSApp.modalWindow == nil, window?.attachedSheet == nil else { return nil }
+        // WindowServer hit testing includes other applications and respects window order.
+        let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        return pins.first { $0.windowNumber == number && $0.isVisible && $0.frame.contains(point) }
+    }
+
+    func refreshPinEscape() {
+        hotKeys.enablePinEscape(hoveredPin(at: NSEvent.mouseLocation) != nil)
+    }
+
+    // A new pin may appear under a stationary pointer. WindowServer can still
+    // return the previous window number until AppKit commits the order change.
+    private func pinsReordered() {
+        refreshPinEscape()
+        guard !pins.isEmpty, !pinsHidden else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(70)) { [weak self] in
+            self?.refreshPinEscape()
+        }
+    }
+
+    func dismissHoveredPin(at point: CGPoint) {
+        if let pin = hoveredPin(at: point) { remove(pin) }
+        else { refreshPinEscape() }
+    }
+
+    func addPin(_ shot: Shot, pixels: CGImage) {
+        if pinsHidden { togglePins() }
+        let pin = PinWindow(shot: shot, pixels: pixels, offset: pins.count)
+        pin.hoverChanged = { [weak self] in self?.refreshPinEscape() }
+        pin.onAction = { [weak self, weak pin] action in
+            guard let self, let pin else { return }
+            switch action {
+            case .edit:
+                let editing = Shot(pin.shot.title, photo: pin.shot.photo, marks: pin.shot.marks, placement: pin.frame)
+                self.deliver(editing, to: .edit)
+                self.remove(pin)
+            case .copy: self.copy(pin.pixels)
+            case .save: self.save(pin.pixels)
+            case .close: self.remove(pin)
+            }
+        }
+        pins.append(pin)
+        pin.orderFrontRegardless()
+        pinsReordered()
+    }
+
+    func togglePins() {
+        guard !pins.isEmpty else { return }
+        pinsHidden.toggle()
+        for pin in pins {
+            if pinsHidden { pin.orderOut(nil) }
+            else { pin.orderFrontRegardless() }
+        }
+        pinsReordered()
+    }
+
+    func remove(_ pin: PinWindow) {
+        pin.close()
+        pins.removeAll { $0 === pin }
+        if pins.isEmpty { pinsHidden = false }
+        pinsReordered()
+    }
+
+    func closePins() {
+        pins.forEach { $0.close() }
+        pins.removeAll()
+        pinsHidden = false
+        popover = nil
+    }
+}

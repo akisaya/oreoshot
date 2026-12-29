@@ -1,0 +1,326 @@
+import AppKit
+
+extension NSColor {
+    convenience init(rgb: Int) {
+        self.init(srgbRed: CGFloat(rgb >> 16 & 255) / 255,
+                  green: CGFloat(rgb >> 8 & 255) / 255,
+                  blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+}
+
+extension CGRect {
+    init(between a: CGPoint, and b: CGPoint) {
+        self.init(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+}
+
+extension CGPoint {
+    func limited(to rect: CGRect) -> CGPoint {
+        CGPoint(x: max(rect.minX, min(rect.maxX, x)), y: max(rect.minY, min(rect.maxY, y)))
+    }
+}
+
+enum Tool: String, CaseIterable {
+    case select, rectangle, ellipse, arrow, pen, highlighter, text, badge, mosaic
+
+    var info: (symbol: String, title: String, key: String) {
+        switch self {
+        case .select: return ("cursorarrow", "选择与移动", "V")
+        case .rectangle: return ("rectangle", "矩形", "R")
+        case .ellipse: return ("circle", "椭圆", "O")
+        case .arrow: return ("arrow.up.right", "箭头", "A")
+        case .pen: return ("pencil.tip", "画笔", "P")
+        case .highlighter: return ("highlighter", "荧光笔", "H")
+        case .text: return ("textformat.size", "文字", "T")
+        case .badge: return ("1.circle", "序号", "N")
+        case .mosaic: return ("square.grid.3x3.fill", "马赛克", "M")
+        }
+    }
+}
+
+struct Mark: Identifiable {
+    let id = UUID()
+    var tool: Tool
+    var color: NSColor
+    var width: CGFloat
+    var points: [CGPoint]
+    var text = ""
+    var fontSize: CGFloat { max(10, width * 6.5) }
+    var start: CGPoint { points[0] }
+    var end: CGPoint { points.last! }
+
+    var textStyle: [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold), .foregroundColor: color]
+    }
+
+    var bounds: CGRect {
+        switch tool {
+        case .text:
+            return CGRect(origin: start, size: (text as NSString).size(withAttributes: textStyle))
+        case .badge:
+            let r = fontSize * 0.89
+            return CGRect(x: start.x - r, y: start.y - r, width: r * 2, height: r * 2)
+        case .pen, .highlighter:
+            let r = tool == .highlighter ? width * 2.5 : width / 2
+            return points.reduce(CGRect(origin: start, size: .zero)) {
+                $0.union(CGRect(origin: $1, size: .zero))
+            }.insetBy(dx: -r, dy: -r)
+        default: return CGRect(between: start, and: end)
+        }
+    }
+
+    func contains(_ p: CGPoint, tolerance: CGFloat) -> Bool {
+        let hit = bounds.insetBy(dx: -tolerance, dy: -tolerance)
+        guard hit.contains(p) else { return false }
+        if [.pen, .highlighter, .arrow].contains(tool) {
+            let r = tolerance + width * (tool == .highlighter ? 2.5 : 1)
+            return zip(points, points.dropFirst()).contains { a, b in
+                let x = b.x - a.x, y = b.y - a.y
+                let t = min(1, max(0, ((p.x - a.x) * x + (p.y - a.y) * y) / max(0.01, x*x + y*y)))
+                return hypot(a.x + x*t - p.x, a.y + y*t - p.y) <= r
+            }
+        }
+        return true
+    }
+
+    func moving(by offset: CGSize, in area: CGRect) -> Mark {
+        let box = bounds
+        // Partially cropped marks must not jump back inside the image on first drag.
+        let dx = min(max(offset.width, min(0, area.minX - box.minX)), max(0, area.maxX - box.maxX))
+        let dy = min(max(offset.height, min(0, area.minY - box.minY)), max(0, area.maxY - box.maxY))
+        return translated(dx: dx, dy: dy)
+    }
+
+    func translated(dx: CGFloat, dy: CGFloat) -> Mark {
+        var moved = self
+        moved.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        return moved
+    }
+
+    func draw(on photo: Photo?) {
+        let context = NSGraphicsContext.current!.cgContext
+        context.saveGState()
+        defer { context.restoreGState() }
+        color.set()
+        context.setLineWidth(width)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        if tool != .highlighter && tool != .mosaic {
+            context.setShadow(offset: CGSize(width: 0, height: -width / 5), blur: width * 0.72,
+                              color: NSColor.black.withAlphaComponent(0.24).cgColor)
+        }
+
+        switch tool {
+        case .select: break
+        case .rectangle: context.stroke(bounds)
+        case .ellipse: context.strokeEllipse(in: bounds)
+        case .arrow:
+            let dx = end.x - start.x, dy = end.y - start.y
+            let length = hypot(dx, dy)
+            guard length > 0 else { return }
+            let head = min(width * 4.6, length * 0.44)
+            context.translateBy(x: start.x, y: start.y)
+            context.rotate(by: atan2(dy, dx))
+            context.move(to: CGPoint(x: 0, y: -width * 0.36))
+            context.addLine(to: CGPoint(x: length - head * 0.8, y: -width * 0.6))
+            context.addLine(to: CGPoint(x: length - head, y: -head * 0.48))
+            context.addLine(to: CGPoint(x: length, y: 0))
+            context.addLine(to: CGPoint(x: length - head, y: head * 0.48))
+            context.addLine(to: CGPoint(x: length - head * 0.8, y: width * 0.6))
+            context.addLine(to: CGPoint(x: 0, y: width * 0.36))
+            context.closePath()
+            context.fillPath()
+        case .pen, .highlighter:
+            if tool == .highlighter {
+                context.setAlpha(0.42)
+                context.setLineWidth(width * 5)
+            }
+            context.addLines(between: points)
+            context.strokePath()
+        case .text:
+            (text as NSString).draw(at: start, withAttributes: textStyle)
+        case .badge:
+            context.fillEllipse(in: bounds)
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            let foreground: NSColor = color.usingColorSpace(.sRGB).map {
+                ($0.redComponent * 0.3 + $0.greenComponent * 0.6 + $0.blueComponent * 0.1) > 0.75 ? .black : .white
+            } ?? .white
+            let style: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize * (text.count > 2 ? 0.68 : 1), weight: .bold),
+                .foregroundColor: foreground
+            ]
+            let size = (text as NSString).size(withAttributes: style)
+            (text as NSString).draw(at: CGPoint(x: start.x - size.width/2, y: start.y - size.height/2), withAttributes: style)
+        case .mosaic:
+            guard let photo else {
+                // A stroke can begin while the initial region image is still in flight.
+                context.setFillColor(NSColor.secondaryLabelColor.cgColor)
+                context.fill(bounds)
+                return
+            }
+            context.clip(to: bounds)
+            NSGraphicsContext.current?.imageInterpolation = .none
+            photo.pixelated.draw(in: photo.extent, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+}
+
+// All mark coordinates, preview and output use the original image's top-left pixel as the origin.
+final class Photo {
+    let pixels: CGImage
+    let image: NSImage
+    let extent: CGRect
+    var size: CGSize { extent.size }
+    var dimensions: String { "\(pixels.width) × \(pixels.height) px" }
+
+    init(_ pixels: CGImage) {
+        self.pixels = pixels
+        extent = CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height)
+        image = NSImage(cgImage: pixels, size: extent.size)
+    }
+
+    lazy var pixelated: NSImage = {
+        let w = max(1, pixels.width / 22), h = max(1, pixels.height / 22)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return NSImage(size: size) }
+        ctx.interpolationQuality = .high
+        ctx.draw(pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return NSImage(cgImage: ctx.makeImage()!, size: CGSize(width: w, height: h))
+    }()
+
+    func draw(_ marks: [Mark]) {
+        image.draw(in: extent, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        for mark in marks { mark.draw(on: self) }
+    }
+
+    func render(_ marks: [Mark]) -> CGImage? {
+        if marks.isEmpty { return pixels }
+        guard let ctx = CGContext(data: nil, width: pixels.width, height: pixels.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        ctx.translateBy(x: 0, y: size.height)
+        ctx.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        draw(marks)
+        return ctx.makeImage()
+    }
+}
+
+class Markup: ObservableObject {
+    // Keep the image and editable layers in the same undo step. CGImage crops
+    // share their source storage, and ordinary strokes only copy the marks.
+    private struct Revision {
+        var marks: [Mark]
+        var crop: (rect: CGRect, photo: Photo)?
+    }
+    @Published private var revision: Revision
+    var marks: [Mark] { revision.marks }
+    var cropRect: CGRect? { revision.crop?.rect }
+    var croppedPhoto: Photo? { revision.crop?.photo }
+    @Published var selected: UUID?
+    private var past = [Revision]()
+    private var future = [Revision]()
+    var canUndo: Bool { !past.isEmpty }
+    var canRedo: Bool { !future.isEmpty }
+    var selectedMark: Mark? { marks.first { $0.id == selected } }
+
+    init(marks: [Mark] = []) { revision = Revision(marks: marks) }
+
+    init(copying markup: Markup) {
+        revision = markup.revision
+        past = markup.past
+        future = markup.future
+    }
+
+    func commit(_ updated: [Mark]) {
+        commit(Revision(marks: updated, crop: revision.crop))
+    }
+
+    private func commit(_ updated: Revision) {
+        past.append(revision)
+        if past.count > 80 { past.removeFirst() }
+        future.removeAll()
+        revision = updated
+    }
+
+    @discardableResult
+    func crop(to selection: CGRect, in photo: Photo) -> Bool {
+        guard !selection.standardized.isEmpty, !selection.isInfinite else { return false }
+        let rect = selection.standardized.integral.intersection(photo.extent)
+        guard !rect.isEmpty, rect != photo.extent, let pixels = photo.pixels.cropping(to: rect) else { return false }
+        let offset = cropRect?.origin ?? .zero
+        let absolute = rect.offsetBy(dx: offset.x, dy: offset.y)
+        let remaining = marks.compactMap { mark -> Mark? in
+            let margin = mark.tool == .arrow ? 3 * mark.width : 1.5 * mark.width
+            guard mark.bounds.insetBy(dx: -margin, dy: -margin).intersects(rect) else { return nil }
+            return mark.translated(dx: -rect.minX, dy: -rect.minY)
+        }
+        selected = nil
+        commit(Revision(marks: remaining, crop: (absolute, Photo(pixels))))
+        return true
+    }
+
+    func put(_ mark: Mark) {
+        var updated = marks
+        if let index = updated.firstIndex(where: { $0.id == mark.id }) {
+            updated[index] = mark
+        } else {
+            updated.append(mark)
+        }
+        commit(updated)
+    }
+
+    func deleteSelection() {
+        guard let selected else { return }
+        commit(marks.filter { $0.id != selected })
+        self.selected = nil
+    }
+
+    func undo() {
+        guard let previous = past.popLast() else { return }
+        future.append(revision)
+        revision = previous
+        selected = nil
+    }
+
+    func redo() {
+        guard let next = future.popLast() else { return }
+        past.append(revision)
+        revision = next
+        selected = nil
+    }
+}
+
+final class Shot: Markup, Identifiable {
+    let id = UUID()
+    let title: String
+    let original: Photo
+    private let originalPlacement: CGRect?
+    var photo: Photo { croppedPhoto ?? original }
+    var placement: CGRect? {
+        guard let box = originalPlacement, let cropRect else { return originalPlacement }
+        let sx = box.width / original.size.width, sy = box.height / original.size.height
+        // Screen coordinates start at the bottom left, image pixels at the top left.
+        return CGRect(x: box.minX + cropRect.minX * sx, y: box.maxY - cropRect.maxY * sy,
+                      width: cropRect.width * sx, height: cropRect.height * sy)
+    }
+
+    init(_ title: String, photo: Photo, marks: [Mark] = [], placement: CGRect? = nil) {
+        self.title = title
+        original = photo
+        originalPlacement = placement
+        super.init(marks: marks)
+    }
+
+    init(_ title: String, photo: Photo, edits: Markup, placement: CGRect) {
+        self.title = title
+        original = photo
+        originalPlacement = placement
+        super.init(copying: edits)
+    }
+
+    func duplicate() -> Shot { Shot(title, photo: photo, marks: marks, placement: placement) }
+}

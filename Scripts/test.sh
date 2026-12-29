@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build
+swiftc -swift-version 5 -target "$(uname -m)-apple-macos14" -parse-as-library \
+  Sources/OreoShot/{Artwork,Canvas,Capture,CaptureTools,ClipEncoder,Crop,HotKeys,Pin,Recording,Studio,Workspace}.swift \
+  Tests/Regression.swift -o .build/regression
+.build/regression
