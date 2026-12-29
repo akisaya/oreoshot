@@ -5,13 +5,11 @@ cd "$(dirname "$0")/.."
 config="$HOME/Library/Application Support/OreoShot/signing-identity"
 requirement='identifier "studio.oreoshot.mac"'
 destination="$PWD/dist"
-archive="OreoShot-macOS-$(uname -m).zip"
-build=(swift build -c release)
+archive="OreoShot-macOS-arm64.zip"
+build=(swift build -c release --arch arm64)
 if [[ $# == 1 && "$1" == "--ci" ]]; then
     # Isolate test builds from the installed app and its persistent identity.
     destination="$destination/ci"
-    archive="OreoShot-macOS-universal.zip"
-    build+=(--arch arm64 --arch x86_64)
     identity=-
 elif [[ $# != 0 ]]; then
     echo "用法: $0 [--ci]" >&2
@@ -48,10 +46,9 @@ trap cleanup EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Info.plist "$app/Contents"
 cp "$bin/OreoShot" "$app/Contents/MacOS/OreoShot"
-if [[ "$identity" == "-" ]]; then
-    for arch in arm64 x86_64; do
-        lipo "$app/Contents/MacOS/OreoShot" -verify_arch "$arch"
-    done
+if [[ "$(lipo -archs "$app/Contents/MacOS/OreoShot")" != arm64 ]]; then
+    echo "OreoShot 构建产物必须仅包含 arm64 架构。" >&2
+    exit 1
 fi
 cp Resources/Fuji.png "$app/Contents/Resources/"
 swift Scripts/Icon.swift "$stage"

@@ -1,12 +1,12 @@
 # 打包和发布 OreoShot
 
-[macOS 工作流](../.github/workflows/macos.yml) 在 GitHub 托管的 Mac 上运行回归测试，并打包同时包含 `arm64` 和 `x86_64` 的应用。打包完成后会重新解压 ZIP，验证签名和应用标识。
+[macOS 工作流](../.github/workflows/macos.yml) 在 GitHub 托管的 Mac 上运行回归测试，仅为 Apple 芯片（`arm64`）打包。打包完成后会重新解压 ZIP，验证架构、签名和应用标识。
 
 | 触发方式 | 结果 |
 | --- | --- |
 | 向 `main` 提交拉取请求 | 运行测试和打包检查，无需签名密钥 |
 | 推送到 `main` 或在 Actions 里选择 Run workflow | 在运行页面的 Artifacts 下保留测试 ZIP 14 天 |
-| 推送与应用版本对应的标签，如 `v1.3.18` | 在测试成功后，用同一份构建产物生成 Release 草稿，附带通用 ZIP 和 SHA-256 校验文件 |
+| 推送与应用版本对应的标签，如 `v1.3.18` | 在测试成功后，用同一份构建产物生成 Release 草稿，附带 arm64 ZIP 和 SHA-256 校验文件 |
 
 下载 [Actions 测试包](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 需要登录 GitHub。面向普通用户分发时，请使用已公开的 [Releases](https://github.com/akisaya/oreoshot/releases)。
 
@@ -21,7 +21,7 @@
    git push origin "refs/tags/v$version"
    ```
 
-3. 打开 Release 草稿，下载 ZIP 和同名的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c OreoShot-1.3.18-macOS-universal.zip.sha256`，将示例版本替换为本次版本。
+3. 打开 Release 草稿，下载 ZIP 和同名的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c OreoShot-1.3.18-macOS-arm64.zip.sha256`，将示例版本替换为本次版本。
 4. 在测试 Mac 上检查首次打开、截图授权和从上一版升级的体验。核对发布说明后，选择 **Publish release**。
 
 ## 签名和权限

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tag=${1:-}
-archive=dist/ci/OreoShot-macOS-universal.zip
+archive=dist/ci/OreoShot-macOS-arm64.zip
 stage=$(mktemp -d "$PWD/dist/.release.XXXXXXXX")
 keychain="$stage/release.keychain-db"
 cleanup() {
@@ -53,10 +53,11 @@ fi
 
 ditto -x -k "$archive" "$stage/check"
 codesign --verify --strict --all-architectures -R="$requirement" "$stage/check/OreoShot.app"
-for arch in arm64 x86_64; do
-    lipo "$stage/check/OreoShot.app/Contents/MacOS/OreoShot" -verify_arch "$arch"
-done
-file="OreoShot-$version-macOS-universal.zip"
+if [[ "$(lipo -archs "$stage/check/OreoShot.app/Contents/MacOS/OreoShot")" != arm64 ]]; then
+    echo "OreoShot 发布包必须仅包含 arm64 架构。" >&2
+    exit 1
+fi
+file="OreoShot-$version-macOS-arm64.zip"
 mkdir -p dist/release
 cp "$archive" "dist/release/$file"
 (cd dist/release && shasum -a 256 "$file" > "$file.sha256")

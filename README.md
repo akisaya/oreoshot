@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>框选后原地标注，按 <kbd>P</kbd> 把截图贴在手边。</strong><br>
-  <sub>macOS 14+ · 常驻菜单栏 · 本机处理 · GIF / MP4 录屏</sub>
+  <sub>Apple 芯片 · macOS 14+ · 常驻菜单栏 · 本机处理 · GIF / MP4 录屏</sub>
 </p>
 
 <p align="center">
@@ -23,9 +23,9 @@
 
 ## 安装与授权
 
-OreoShot 是一款原生 Mac 截图工具，需要 **macOS 14 或更高版本**。双击 `OreoShot.app` 后，在菜单栏找到猫头图标。启动时不会弹出编辑器，也不占用 Dock。
+OreoShot 是一款原生 Mac 截图工具，需要搭载 **Apple 芯片** 且运行 **macOS 14 或更高版本** 的 Mac。双击 `OreoShot.app` 后，在菜单栏找到猫头图标。启动时不会弹出编辑器，也不占用 Dock。
 
-**下载安装**　在 [GitHub Releases](https://github.com/akisaya/oreoshot/releases) 选择 `OreoShot-版本号-macOS-universal.zip`，同一个包支持 Apple 芯片和 Intel Mac。解压后，把 `OreoShot.app` 拖入「应用程序」，再双击打开。如果还没有已发布的安装包，可以按下方步骤从源码安装。
+**下载安装**　在 [GitHub Releases](https://github.com/akisaya/oreoshot/releases) 选择 `OreoShot-版本号-macOS-arm64.zip`。解压后，把 `OreoShot.app` 拖入「应用程序」，再双击打开。如果还没有已发布的安装包，可以按下方步骤从源码安装。
 
 **首次打开**　当前分发包未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认文件来自本仓库的 Release。确认信任后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 前往「系统设置 → 隐私与安全性」，找到 OreoShot，点击「仍要打开」并确认。无需安装证书或关闭系统安全保护。若系统提示文件已损坏或含有恶意软件，请停止安装。
 
@@ -179,9 +179,9 @@ open dist/OreoShot.app
 OreoShot 使用 SwiftUI、AppKit、ScreenCaptureKit 和 AVFoundation，无第三方运行时依赖。
 
 - [签名脚本](Scripts/setup-signing.sh)在登录钥匙串中创建或复用本地自签名证书 `OreoShot Local Code Signing`。私钥不可导出，证书指纹保存在 `~/Library/Application Support/OreoShot/signing-identity`。
-- [构建脚本](Scripts/build.sh)验证签名后，在 `dist/` 生成适用于当前 Mac 架构的应用和 ZIP 包。本机签名版本未经 Apple 公证。请运行打包后的应用，直接运行 Swift 编译产物会跳过应用打包和本机签名。
+- [构建脚本](Scripts/build.sh)验证签名后，在 `dist/` 生成适用于 Apple 芯片的应用和 ZIP 包。本机签名版本未经 Apple 公证。请运行打包后的应用，直接运行 Swift 编译产物会跳过应用打包和本机签名。
 - 运行 [`./Scripts/test.sh`](Scripts/test.sh) 执行回归测试。测试使用模拟显示器、登录项和示例图片，会短暂显示测试窗口，无需录屏权限。
-- [GitHub Actions 打包与发布](docs/releasing.md) 介绍通用包、发布签名和 Release 草稿的生成流程。
+- [GitHub Actions 打包与发布](docs/releasing.md) 介绍 arm64 安装包、发布签名和 Release 草稿的生成流程。
 
 </details>
 
