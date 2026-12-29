@@ -1,0 +1,37 @@
+Scripts/prepare-release.sh
+  s_70b920bac13fd5::t_747a42426e6011 28-31
+  s_b0f310d60b4405::t_0aa4df2fc47a9c 1-27,32-63
+Scripts/build.sh
+  s_70b920bac13fd5::t_c4bb607772c226 7-19,34-38,51,55,60,62-63,68
+  s_70b920bac13fd5::t_42604f53b37496 52-54
+.github/workflows/macos.yml
+  s_70b920bac13fd5::t_7b90fae942a935 1-64
+README.md
+  s_70b920bac13fd5::t_94848b000c1ca5 28-35,45-46,158,184
+docs/releasing.md
+  s_70b920bac13fd5::t_b5c4e02a12fd61 1-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e87a6c09eeffd83359bb34907aa8f3e65ed18846",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_b0f310d60b4405": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_4qdxyi8u88wt",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
