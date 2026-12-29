@@ -162,5 +162,5 @@ OreoShot 使用 SwiftUI、AppKit、ScreenCaptureKit 和 AVFoundation，无第三
 ---
 
 <p align="center">
-  <sub>取景框里的奶牛猫叫 Oreo。<a href="Resources/Oreo.md">看看图标的演变</a> · <a href="#oreoshot">回到顶部 ↑</a></sub>
+  <sub>取景框里的奶牛猫叫 Oreo。<a href="Resources/Oreo.md">看看图标的演变</a></sub>
 </p>
