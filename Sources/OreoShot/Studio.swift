@@ -20,6 +20,8 @@ final class Studio: ObservableObject {
     private let hotKeys = HotKeys()
     private let session = CaptureSession()
     private let colorPicker: ScreenColorPicker
+    private let imagePasteboard: NSPasteboard
+    private weak var clipboardImage: ClipboardImage?
     private var presentEditor: (() -> Void)?
     weak var window: NSWindow?
     weak var settingsPanel: SettingsPanel?
@@ -47,8 +49,9 @@ final class Studio: ObservableObject {
     @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
 
     init(loginItem: LoginItemService = SMAppService.mainApp, shortcutStore: UserDefaults = .standard,
-         colorPicker: ScreenColorPicker? = nil) {
+         colorPicker: ScreenColorPicker? = nil, imagePasteboard: NSPasteboard = .general) {
         self.colorPicker = colorPicker ?? ScreenColorPicker()
+        self.imagePasteboard = imagePasteboard
         self.loginItem = loginItem
         self.shortcutStore = shortcutStore
         shortcuts = ShortcutSettings.load(shortcutStore)
@@ -438,13 +441,14 @@ final class Studio: ObservableObject {
     }
 
     func copy(_ image: CGImage) {
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return }
-        let paste = NSPasteboard.general
-        paste.clearContents()
-        paste.setData(png, forType: .png)
-        if let tiff = rep.tiffRepresentation { paste.setData(tiff, forType: .tiff) }
+        let provider = ClipboardImage(image)
+        guard provider.write(to: imagePasteboard) else { notify("无法写入剪贴板"); return }
+        clipboardImage = provider
         notify("已复制到剪贴板")
+    }
+
+    func finishClipboardWrite() {
+        clipboardImage?.finishIfPending(on: imagePasteboard)
     }
 
     func save(_ image: CGImage) {

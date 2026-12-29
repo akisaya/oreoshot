@@ -91,6 +91,7 @@ struct Regression {
         let example = studio.current!
         testCrop(photo: photo)
         await testInlineCrop(photo: example.photo)
+        await testClipboard(photo: photo)
         await testColorPicker()
         await testColorLoupe()
         await testSelection(photo: example.photo)
@@ -275,6 +276,49 @@ struct Regression {
     }
 
     @MainActor
+    static func testClipboard(photo: Photo) async {
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let studio = Studio(imagePasteboard: board)
+        func read(_ type: NSPasteboard.PasteboardType) -> NSBitmapImageRep {
+            guard let data = board.data(forType: type), let rep = NSBitmapImageRep(data: data)
+            else { fatalError("Missing clipboard image: \(type)") }
+            return rep
+        }
+
+        // Readers can ask for either format as soon as the command returns.
+        let mark = Mark(tool: .rectangle, color: NSColor(rgb: 0xFF4C50), width: 6,
+                        points: [CGPoint(x: 40, y: 80), CGPoint(x: 180, y: 140)])
+        studio.deliver(Shot("marked", photo: photo, marks: [mark]), to: .copy)
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            let rep = read(type)
+            precondition(rep.pixelsWide == 400 && rep.pixelsHigh == 240)
+            precondition(rep.colorAt(x: 10, y: 10)!.usingColorSpace(.sRGB)!.redComponent < 0.1)
+            var pixel = [Int](repeating: 0, count: rep.samplesPerPixel)
+            rep.getPixel(&pixel, atX: 90, y: 80)
+            precondition(Array(pixel.prefix(3)) == [255, 76, 80], "Incorrect pixel \(pixel) in \(type)")
+        }
+        precondition(NSImage(pasteboard: board) != nil)
+        print("PASS immediate PNG and TIFF reads preserve clipboard pixels, orientation and markup")
+
+        let crop = photo.pixels.cropping(to: CGRect(x: 10, y: 12, width: 125, height: 80))!
+        studio.copy(photo.pixels)
+        studio.copy(crop)
+        studio.finishClipboardWrite()
+        try? await Task.sleep(for: .milliseconds(100))
+        precondition(read(.png).pixelsWide == 125 && read(.tiff).pixelsHigh == 80)
+        studio.copy(photo.pixels)
+        board.clearContents()
+        board.setString("other copy", forType: .string)
+        let count = board.changeCount
+        studio.finishClipboardWrite()
+        try? await Task.sleep(for: .milliseconds(100))
+        precondition(board.changeCount == count && board.string(forType: .string) == "other copy")
+        precondition(board.data(forType: .png) == nil)
+        print("PASS quick quit, consecutive copies and preserving another application's later clipboard change")
+    }
+
+    @MainActor
     static func testColorPicker() async {
         precondition(PickedColor(.black)?.hex == "#000000")
         precondition(PickedColor(.white)?.hex == "#FFFFFF")
@@ -406,13 +450,12 @@ struct Regression {
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         func drawOverlay() {
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
             let context = NSGraphicsContext(bitmapImageRep: layer)!.cgContext
+            context.clear(view.bounds)
             context.translateBy(x: 0, y: frame.height)
             context.scaleBy(x: 1, y: -1)
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            view.draw(view.bounds)
+            view.updateLayer()
+            view.layer!.render(in: context)
         }
         drawOverlay()
         let initialAlpha = layer.colorAt(x: 150, y: 180)!.alphaComponent
@@ -457,8 +500,14 @@ struct Regression {
         precondition((0.22...0.24).contains(layer.colorAt(x: 700, y: 180)!.alphaComponent))
         let bar = view.subviews[0]
         precondition(!bar.isHidden && bar.frame.width > 260 && bar.frame.height >= 30 && view.bounds.contains(bar.frame))
+        let overlayLayers = view.layer!.sublayers!
         drag(CGPoint(x: 100, y: 120), CGPoint(x: 130, y: 90))
         precondition(view.selection.origin == CGPoint(x: 90, y: 30))
+        drawOverlay()
+        precondition(layer.colorAt(x: 72, y: 180)!.alphaComponent > 0.20)
+        precondition(layer.colorAt(x: 519, y: 180)!.alphaComponent < 0.02)
+        precondition(view.layer!.sublayers == overlayLayers && view.layer!.contents == nil)
+        print("PASS moving the mask reuses layers, clears the new interior and shades the old area")
         drag(CGPoint(x: 90, y: 30), CGPoint(x: 35, y: 70))
         precondition(view.selection == CGRect(x: 35, y: 70, width: 500, height: 200))
         let result = view.region!.configuration(cursor: false)

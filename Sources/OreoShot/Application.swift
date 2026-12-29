@@ -175,6 +175,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(withTitle: "退出 OreoShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        studio.finishClipboardWrite()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let recording = studio.recording else { return .terminateNow }
         recording.stop()

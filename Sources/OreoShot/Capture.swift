@@ -420,6 +420,8 @@ final class SelectorView: NSView {
         self.screenInfo = display
         self.owner = owner
         super.init(frame: display.bounds)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -436,72 +438,33 @@ final class SelectorView: NSView {
         }
     }
 
+    private let overlay = SelectionOverlay()
+    override var wantsUpdateLayer: Bool { true }
+
     private var corners: [CGPoint] {
         [CGPoint(x: selection.minX, y: selection.minY), CGPoint(x: selection.maxX, y: selection.minY),
          CGPoint(x: selection.maxX, y: selection.maxY), CGPoint(x: selection.minX, y: selection.maxY)]
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        // ScreenCaptureKit excludes our entire app, including the mask and tools.
-        let tint = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 0.20)
-        let region = self.region
-        (region == nil ? tint : NSColor.black.withAlphaComponent(0.01)).setFill()
-        dirtyRect.fill(using: .copy)
+    override func updateLayer() {
+        guard let layer else { return }
+        let scale = window?.backingScaleFactor ?? screenInfo.scale
         if let region {
-            let selection = visibleSelection
-            let shade = NSBezierPath(rect: bounds)
-            shade.windingRule = .evenOdd
-            shade.appendRect(selection)
-            tint.withAlphaComponent(0.22).setFill()
-            shade.fill()
-            if !isAnnotating, let background {
-                background.image.draw(in: selection, from: .zero, operation: .sourceOver,
-                                      fraction: 1, respectFlipped: true, hints: nil)
-            }
-            NSColor.white.setStroke()
-            let line = NSBezierPath(rect: selection)
-            line.lineWidth = 1.5
-            line.stroke()
-            for point in corners where !isAnnotating {
-                NSColor.white.setFill()
-                NSBezierPath(ovalIn: CGRect(origin: point, size: .zero).insetBy(dx: -4, dy: -4)).fill()
-            }
             let source = selectedWindow.map { String($0.name.prefix(18)) + "  ·  " } ?? ""
             let width = markup.croppedPhoto?.pixels.width ?? region.width
             let height = markup.croppedPhoto?.pixels.height ?? region.height
-            label("\(source)\(width) × \(height)", at: CGPoint(x: selection.minX, y: max(6, selection.minY - 35)))
+            overlay.update(in: layer, hole: visibleSelection, selected: true, adjustable: !isAnnotating,
+                           image: isAnnotating ? nil : background?.pixels,
+                           label: "\(source)\(width) × \(height)", scale: scale)
         } else {
-            if let hover {
-                let rect = hover.rect(on: screenInfo)
-                if !rect.isEmpty {
-                    NSColor.black.withAlphaComponent(0.01).setFill()
-                    rect.fill(using: .copy)
-                    NSColor(srgbRed: 0.41, green: 0.51, blue: 1, alpha: 1).setStroke()
-                    let path = NSBezierPath(rect: rect)
-                    path.lineWidth = 3
-                    path.stroke()
-                }
-            }
             let title = owner?.recording == nil ? "截图" : "录屏"
             let hint = hover.map {
                 screenInfo.frame.contains($0.frame) ? "单击选择 " + String($0.name.prefix(20)) : "单击选择本屏可见区域"
             } ?? "单击选择窗口"
-            label("\(title)    ·    \(hint)    ·    拖动框选    ·    空格 全屏    ·    Esc 取消",
-                  at: CGPoint(x: bounds.midX, y: 70), centered: true)
+            let label = "\(title)    ·    \(hint)    ·    拖动框选    ·    空格 全屏    ·    Esc 取消"
+            overlay.update(in: layer, hole: hover?.rect(on: screenInfo) ?? .zero, selected: false,
+                           adjustable: false, image: nil, label: label, scale: scale)
         }
-    }
-
-    private func label(_ string: String, at origin: CGPoint, centered: Bool = false) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white
-        ]
-        let size = (string as NSString).size(withAttributes: attrs)
-        let width = size.width + 22
-        let x = centered ? origin.x - width / 2 : min(origin.x, bounds.width - width - 5)
-        let frame = CGRect(x: x, y: origin.y, width: width, height: size.height + 12)
-        NSColor.black.withAlphaComponent(0.8).setFill()
-        NSBezierPath(roundedRect: frame, xRadius: 7, yRadius: 7).fill()
-        (string as NSString).draw(at: CGPoint(x: x + 11, y: frame.minY + 6), withAttributes: attrs)
     }
 
     private func releaseWindow() {
@@ -573,16 +536,9 @@ final class SelectorView: NSView {
             let origin = initial.offsetBy(dx: dx, dy: dy).origin.limited(to: limits)
             selection = CGRect(origin: origin, size: initial.size)
         }
-        if previous != selection { releaseWindow() }
-        if previous.isEmpty || selection.isEmpty {
+        if previous != selection {
+            releaseWindow()
             needsDisplay = true
-        } else if previous != selection {
-            // Only the old/new selection, handles and size label can have changed.
-            let changed = previous.union(selection)
-            setNeedsDisplay(changed.insetBy(dx: -6, dy: -6))
-            for rect in [previous, selection] {
-                setNeedsDisplay(CGRect(x: rect.minX - 160, y: max(0, rect.minY - 38), width: 320, height: 45))
-            }
         }
     }
 
