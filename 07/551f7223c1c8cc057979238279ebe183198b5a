@@ -1,0 +1,27 @@
+Sources/OreoShot/SelectionOverlay.swift
+  s_70b920bac13fd5::t_e1a99359750fbf 8,18-19,43,62-64
+Tests/Regression.swift
+  s_70b920bac13fd5::t_f3e11854ec0dc0 35-52,224-232,276,285,289,292,969-996,998-999
+Sources/OreoShot/Capture.swift
+  s_70b920bac13fd5::t_e1a99359750fbf 121-130,133-141,475
+Resources/Info.plist
+  s_70b920bac13fd5::t_f3e11854ec0dc0 18,20
+Sources/OreoShot/Canvas.swift
+  s_70b920bac13fd5::t_e1a99359750fbf 245-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "07551f7223c1c8cc057979238279ebe183198b5a",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
