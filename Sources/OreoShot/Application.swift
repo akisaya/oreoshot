@@ -146,27 +146,29 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func add(_ name: String, _ action: Selector, key: Shortcut? = nil) {
-            var title = name
-            if let key, !studio.shortcutLabel(key).isEmpty {
-                title += "    " + studio.shortcutLabel(key)
+            let combo = key.flatMap(studio.activeShortcut)
+            let item = menu.addItem(withTitle: name, action: action, keyEquivalent: combo?.menuKeyEquivalent ?? "")
+            item.target = self
+            if let combo {
+                item.keyEquivalentModifierMask = combo.menuModifiers
+                item.allowsAutomaticKeyEquivalentLocalization = false
+                item.allowsAutomaticKeyEquivalentMirroring = false
             }
-            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
         if studio.recording != nil {
             add("停止并保存录屏", #selector(stopRecording), key: .capture)
             return
         }
         add("区域截图", #selector(region), key: .capture)
-        add("录屏…", #selector(record))
         add("全屏截图", #selector(full))
         add("剪贴板贴图", #selector(pinClipboard), key: .pinClipboard)
+        add("录屏…", #selector(record))
         if !studio.pins.isEmpty {
             add(studio.pinsHidden ? "显示全部贴图" : "隐藏全部贴图", #selector(togglePins), key: .togglePins)
             add("关闭全部贴图 (\(studio.pins.count))", #selector(closePins))
         }
         menu.addItem(.separator())
         add("打开编辑器", #selector(show))
-        add("打开图片…", #selector(open))
         add("设置…", #selector(preferences))
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 OreoShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

@@ -23,6 +23,11 @@ struct KeyCombo: Equatable, Codable {
     let code: UInt32
     let mask: UInt32
 
+    private typealias Modifier = (bit: Int, flag: NSEvent.ModifierFlags, symbol: String)
+    private static let modifierMap: [Modifier] = [
+        (controlKey, .control, "⌃"), (optionKey, .option, "⌥"),
+        (shiftKey, .shift, "⇧"), (cmdKey, .command, "⌘")
+    ]
     private static let functionKeys: [Int] = [
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20
@@ -50,21 +55,41 @@ struct KeyCombo: Equatable, Codable {
         let code = UInt32(event.keyCode)
         guard Self.names[code] != nil else { return nil }
         var mask = 0
-        let flags = event.modifierFlags
-        if flags.contains(.command) { mask |= cmdKey }
-        if flags.contains(.control) { mask |= controlKey }
-        if flags.contains(.option) { mask |= optionKey }
-        guard mask != 0 || Self.functionKeys.contains(Int(code)) else { return nil }
-        if flags.contains(.shift) { mask |= shiftKey }
+        for modifier in Self.modifierMap where event.modifierFlags.contains(modifier.flag) {
+            mask |= modifier.bit
+        }
+        guard mask & ~shiftKey != 0 || Self.functionKeys.contains(Int(code)) else { return nil }
         self.init(code: code, mask: UInt32(mask))
     }
 
+    private var modifiers: [Modifier] {
+        Self.modifierMap.filter { mask & UInt32($0.bit) != 0 }
+    }
+
     var label: String {
-        var text = ""
-        for (bit, symbol) in [(controlKey,"⌃"), (optionKey,"⌥"), (shiftKey,"⇧"), (cmdKey,"⌘")] {
-            if mask & UInt32(bit) != 0 { text += symbol }
+        modifiers.map(\.symbol).joined() + (Self.names[code] ?? "?")
+    }
+
+    var menuModifiers: NSEvent.ModifierFlags {
+        NSEvent.ModifierFlags(modifiers.map(\.flag))
+    }
+
+    // AppKit draws the shortcut column from key characters, not the display labels.
+    var menuKeyEquivalent: String {
+        switch Int(code) {
+        case kVK_Return: return "\r"
+        case kVK_Tab: return "\t"
+        case kVK_Space: return " "
+        case kVK_LeftArrow: return String(NSEvent.SpecialKey.leftArrow.unicodeScalar)
+        case kVK_RightArrow: return String(NSEvent.SpecialKey.rightArrow.unicodeScalar)
+        case kVK_UpArrow: return String(NSEvent.SpecialKey.upArrow.unicodeScalar)
+        case kVK_DownArrow: return String(NSEvent.SpecialKey.downArrow.unicodeScalar)
+        default:
+            if let index = Self.functionKeys.firstIndex(of: Int(code)) {
+                return String(UnicodeScalar(NSF1FunctionKey + index)!)
+            }
+            return Self.names[code]?.lowercased() ?? ""
         }
-        return text + (Self.names[code] ?? "?")
     }
 
     var reserved: Bool {
@@ -75,9 +100,27 @@ struct KeyCombo: Equatable, Codable {
 
 struct ShortcutSettings: Codable, Equatable {
     var values: [Shortcut: KeyCombo]
+    var enabled = true
+    var disabled: Set<Shortcut> = []
 
     static let standard = ShortcutSettings(values: Dictionary(uniqueKeysWithValues:
         Shortcut.allCases.map { ($0, KeyCombo(code: $0.key, mask: UInt32(controlKey | cmdKey))) }))
+
+    init(values: [Shortcut: KeyCombo]) {
+        self.values = values
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        values = try container.decode([Shortcut: KeyCombo].self, forKey: .values)
+        // Earlier versions stored just the assigned keys, including custom and cleared bindings.
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        disabled = try container.decodeIfPresent(Set<Shortcut>.self, forKey: .disabled) ?? []
+    }
+
+    func activeCombo(for action: Shortcut) -> KeyCombo? {
+        enabled && !disabled.contains(action) ? values[action] : nil
+    }
 
     static func load(_ store: UserDefaults = .standard) -> Self {
         if let data = store.data(forKey: "globalShortcuts"),
@@ -99,7 +142,7 @@ struct ShortcutSettings: Codable, Equatable {
 
     func conflict(_ key: KeyCombo, for action: Shortcut) -> String? {
         if key.reserved { return "与常用命令冲突，请换一组快捷键" }
-        if let other = values.first(where: { $0.key != action && $0.value == key }) {
+        if let other = values.first(where: { $0.key != action && !disabled.contains($0.key) && $0.value == key }) {
             return "已用于「\(other.key.title)」"
         }
         return nil
@@ -162,7 +205,7 @@ final class HotKeys {
         refs.removeAll()
         var unavailable = [Shortcut]()
         for action in Shortcut.allCases {
-            guard let key = settings.values[action] else { continue }
+            guard let key = settings.activeCombo(for: action) else { continue }
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: signature, id: action.rawValue)
             if handler != nil, RegisterEventHotKey(key.code, key.mask, id, GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref) == noErr,

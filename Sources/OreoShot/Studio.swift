@@ -32,7 +32,8 @@ final class Studio: ObservableObject {
     @Published var popover: Popover? { didSet { refreshPinEscape() } }
     private var trackingMenu = false
     private var menuObservers = Set<AnyCancellable>()
-    @Published private(set) var shortcuts = ShortcutSettings.load()
+    private let shortcutStore: UserDefaults
+    @Published private(set) var shortcuts: ShortcutSettings
     @Published private(set) var editingShortcut: Shortcut?
     @Published private(set) var shortcutError: String?
     private var keyMonitor: Any?
@@ -44,8 +45,10 @@ final class Studio: ObservableObject {
     private let loginItem: LoginItemService
     @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
 
-    init(loginItem: LoginItemService = SMAppService.mainApp) {
+    init(loginItem: LoginItemService = SMAppService.mainApp, shortcutStore: UserDefaults = .standard) {
         self.loginItem = loginItem
+        self.shortcutStore = shortcutStore
+        shortcuts = ShortcutSettings.load(shortcutStore)
     }
 
     func refreshLoginStatus() {
@@ -73,7 +76,7 @@ final class Studio: ObservableObject {
             }.store(in: &menuObservers)
         }
         hotKeys.trigger = { [weak self] key in
-            guard let self else { return }
+            guard let self, self.editingShortcut == nil, self.shortcuts.activeCombo(for: key) != nil else { return }
             if let recording = self.recording, key == .capture {
                 if recording.started != nil { recording.stop() }
                 return
@@ -88,11 +91,35 @@ final class Studio: ObservableObject {
         unavailable = hotKeys.bind(shortcuts)
     }
 
+    func activeShortcut(_ action: Shortcut) -> KeyCombo? {
+        unavailable.contains(action) ? nil : shortcuts.activeCombo(for: action)
+    }
+
     func shortcutLabel(_ action: Shortcut) -> String {
-        unavailable.contains(action) ? "" : shortcuts.values[action]?.label ?? ""
+        activeShortcut(action)?.label ?? ""
+    }
+
+    func setShortcutsEnabled(_ enabled: Bool) {
+        var candidate = shortcuts
+        candidate.enabled = enabled
+        applyShortcuts(candidate)
+    }
+
+    func setShortcutEnabled(_ action: Shortcut, _ enabled: Bool) {
+        guard shortcuts.enabled, let combo = shortcuts.values[action] else { return }
+        if enabled, let reason = shortcuts.conflict(combo, for: action) {
+            cancelShortcut()
+            shortcutError = reason
+            return
+        }
+        var candidate = shortcuts
+        if enabled { candidate.disabled.remove(action) }
+        else { candidate.disabled.insert(action) }
+        applyShortcuts(candidate, checking: action)
     }
 
     func editShortcut(_ action: Shortcut) {
+        guard shortcuts.enabled else { return }
         let cancel = editingShortcut == action
         cancelShortcut()
         guard !cancel else { return }
@@ -136,23 +163,27 @@ final class Studio: ObservableObject {
         }
         var candidate = shortcuts
         candidate.values[action] = combo
+        if combo == nil { candidate.disabled.remove(action) }
+        applyShortcuts(candidate, checking: action)
+    }
+
+    private func applyShortcuts(_ candidate: ShortcutSettings, checking action: Shortcut? = nil) {
         endShortcutInput()
         let failed = hotKeys.bind(candidate)
-        if failed.contains(action) {
+        if let action, failed.contains(action) {
             unavailable = hotKeys.bind(shortcuts)
             shortcutError = "快捷键已被占用，已保留原设置"
             return
         }
         shortcuts = candidate
         unavailable = failed
-        shortcuts.save()
+        shortcuts.save(shortcutStore)
     }
 
     func restoreShortcuts() {
-        endShortcutInput()
-        shortcuts = .standard
-        unavailable = hotKeys.bind(shortcuts)
-        shortcuts.save()
+        var defaults = ShortcutSettings.standard
+        defaults.enabled = shortcuts.enabled
+        applyShortcuts(defaults)
     }
 
     func example() {

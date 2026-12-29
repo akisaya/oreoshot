@@ -193,11 +193,10 @@ private struct CaptureActions: View {
             IconButton(icon: "video", label: "录屏 · 默认 GIF，可选 MP4") { studio.capture(record: true) }
             HStack(spacing: 0) {
                 Button { studio.capture() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "viewfinder").font(.system(size: 14, weight: .semibold))
-                        Text("截图").font(.system(size: 13, weight: .semibold))
-                    }.padding(.horizontal, 11).frame(height: 29).contentShape(Rectangle())
+                    Image(systemName: "viewfinder").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 37, height: 29).contentShape(Rectangle())
                 }
+                .accessibilityLabel("区域或窗口截图")
                 .help("区域或窗口截图  " + studio.shortcutLabel(.capture))
                 Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: 13)
                 Button { captureMenu.toggle() } label: {
@@ -501,6 +500,13 @@ final class SettingsPanel: NSPanel {
 private struct Preferences: View {
     @ObservedObject var studio: Studio
 
+    private var shortcutHint: String {
+        if let error = studio.shortcutError { return error }
+        if !studio.shortcuts.enabled { return "已停用全局快捷键，重新开启后保留原设置。" }
+        if studio.editingShortcut != nil { return "按 Esc 取消，按 Delete 清除。" }
+        return "取消勾选可停用，点击按键框可修改。"
+    }
+
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {
             try studio.setLaunchAtLogin(enabled)
@@ -518,26 +524,33 @@ private struct Preferences: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("全局快捷键").font(.headline)
+                Toggle("启用全局快捷键", isOn: Binding(get: { studio.shortcuts.enabled }, set: studio.setShortcutsEnabled))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 Spacer()
                 Button("恢复默认") { studio.restoreShortcuts() }.buttonStyle(.link)
+                    .disabled(!studio.shortcuts.enabled)
             }
             VStack(spacing: 6) {
                 ForEach(Shortcut.allCases, id: \.self) { key in
                     let editing = studio.editingShortcut == key
+                    let combo = studio.shortcuts.values[key]
+                    let enabled = combo != nil && !studio.shortcuts.disabled.contains(key)
                     HStack {
-                        Text(key.title)
+                        Toggle(key.title, isOn: Binding(get: { enabled }, set: { studio.setShortcutEnabled(key, $0) }))
+                            .toggleStyle(.checkbox).disabled(combo == nil)
                         Spacer()
                         if studio.unavailable.contains(key) { Text("已占用").font(.caption).foregroundStyle(.orange) }
                         Button { studio.editShortcut(key) } label: {
-                            Text(editing ? "请按快捷键" : studio.shortcuts.values[key]?.label ?? "未设置")
+                            Text(editing ? "请按快捷键" : combo?.label ?? "未设置")
                                 .font(.system(size: 13, weight: .medium)).frame(width: 100, height: 29)
                         }.buttonStyle(ActionStyle(outline: true, selected: editing))
+                            .opacity(studio.shortcuts.enabled ? (enabled || editing ? 1 : 0.65) : 0.4)
+                            .accessibilityLabel("修改" + key.title + "快捷键")
                     }
                 }
             }
-            Text(studio.shortcutError ?? (studio.editingShortcut == nil
-                 ? "点击快捷键修改。可用组合键或 F1–F20。"
-                 : "按 Esc 取消，按 Delete 清除。"))
+            .disabled(!studio.shortcuts.enabled)
+            Text(shortcutHint)
                 .font(.callout).foregroundStyle(studio.shortcutError == nil ? Color.secondary : .orange)
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
@@ -551,7 +564,7 @@ private struct Preferences: View {
                 }
             }
             Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
-            Text("单击选择窗口，拖动框选。录屏包含鼠标指针，不录声音。录制时可按截图快捷键停止。")
+            Text("单击选择窗口，拖动框选。录屏包含鼠标指针，不录声音。可从菜单栏停止录制。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
