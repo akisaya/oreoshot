@@ -1,0 +1,55 @@
+Resources/Info.plist
+  s_70b920bac13fd5::t_3c3632dd0fb7bc 18,20
+Scripts/test.sh
+  s_70b920bac13fd5::t_5a8273d02afd1d 6
+Sources/OreoShot/Studio.swift
+  s_70b920bac13fd5::t_3c3632dd0fb7bc 24,444-446,450-451
+  s_70b920bac13fd5::t_130fa2e4a6319b 23,52,54
+  s_bccbc3f831d1a3::t_1fe18087438ae7 452-453
+Sources/OreoShot/Capture.swift
+  s_70b920bac13fd5::t_5a8273d02afd1d 423-424,441-443,449-451,456-458,464-466,539-540
+Tests/Regression.swift
+  s_70b920bac13fd5::t_dbd2369c18a47c 94,278-289,291-296,300-320,503,506-510
+  s_70b920bac13fd5::t_3f9a23fafff123 454,457-458
+  s_b0f310d60b4405::t_820e9ee580af44 290,297-299
+Sources/OreoShot/SelectionOverlay.swift
+  s_70b920bac13fd5::t_3c3632dd0fb7bc 26,28,47-48
+  s_70b920bac13fd5::t_5a8273d02afd1d 1-25,27,29-46,49-84
+Sources/OreoShot/ClipboardImage.swift
+  s_70b920bac13fd5::t_130fa2e4a6319b 1-6,8-9,14-22,32-33,35-36,46-70,72-74
+  s_70b920bac13fd5::t_3c3632dd0fb7bc 7,10-13,23-31,34,37-45,71
+Sources/OreoShot/Application.swift
+  s_70b920bac13fd5::t_3c3632dd0fb7bc 178-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "96ead79f79ae54cf5257dd8550e1956ff3709289",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_b0f310d60b4405": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_4qdxyi8u88wt",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_bccbc3f831d1a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd7-e4e6-77e0-baa1-90b34e363d5c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
