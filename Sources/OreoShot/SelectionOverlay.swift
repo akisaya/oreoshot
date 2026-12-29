@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class SelectionOverlay {
     private let shades = (0..<4).map { _ in CALayer() }
+    private let frozen = CALayer()
     private let interior = CALayer()
     private let border = CALayer()
     private let handles = (0..<4).map { _ in CALayer() }
@@ -14,7 +15,8 @@ final class SelectionOverlay {
     private let tint = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 0.20)
 
     init() {
-        // The interior must remain hit-testable even when there is no frozen image.
+        // Keep the same hit-test tint over live and frozen content so the
+        // selection doesn't brighten when the first tool is activated.
         interior.backgroundColor = NSColor.black.withAlphaComponent(0.01).cgColor
         for handle in handles {
             handle.backgroundColor = NSColor.white.cgColor
@@ -38,7 +40,7 @@ final class SelectionOverlay {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if badge.superlayer !== root {
-            for (index, layer) in (shades + [interior, border] + handles + [badge]).enumerated() {
+            for (index, layer) in (shades + [frozen, interior, border] + handles + [badge]).enumerated() {
                 root.insertSublayer(layer, at: UInt32(index))
             }
         }
@@ -57,8 +59,10 @@ final class SelectionOverlay {
             shade.frame = frame
             shade.backgroundColor = color
         }
+        frozen.frame = rect
+        frozen.contentsScale = scale
+        frozen.contents = image
         interior.frame = rect
-        interior.contents = image
         let width: CGFloat = selected ? 1.5 : 3
         border.isHidden = rect.isEmpty
         border.borderWidth = width

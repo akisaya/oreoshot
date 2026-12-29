@@ -118,9 +118,27 @@ struct CaptureRegion {
         return SCContentFilter(display: target, excludingApplications: own, exceptingWindows: [])
     }
 
+    // ScreenCaptureKit can resample a half-point source rect even when the
+    // output size matches its Retina pixels. Read whole points, then trim
+    // the extra edge pixels without changing placement or markup coordinates.
+    var screenshotRequest: (region: CaptureRegion, crop: CGRect?) {
+        guard window == nil, sourceRect != sourceRect.integral,
+              let padded = display.region(sourceRect.integral) else { return (self, nil) }
+        let local = sourceRect.offsetBy(dx: -padded.sourceRect.minX, dy: -padded.sourceRect.minY)
+        return (padded, local.applying(CGAffineTransform(scaleX: display.scale, y: display.scale)))
+    }
+
     func capture(cursor: Bool) async throws -> CGImage {
         let filter = try await filter()
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration(cursor: cursor))
+        let request = screenshotRequest
+        let image = try await SCScreenshotManager.captureImage(
+            contentFilter: filter, configuration: request.region.configuration(cursor: cursor)
+        )
+        guard let crop = request.crop else { return image }
+        guard let result = image.cropping(to: crop), result.width == width, result.height == height else {
+            throw CaptureError.crop
+        }
+        return result
     }
 }
 
@@ -454,7 +472,7 @@ final class SelectorView: NSView {
             let width = markup.croppedPhoto?.pixels.width ?? region.width
             let height = markup.croppedPhoto?.pixels.height ?? region.height
             overlay.update(in: layer, hole: visibleSelection, selected: true, adjustable: !isAnnotating,
-                           image: isAnnotating ? nil : background?.pixels,
+                           image: (markup.croppedPhoto ?? background)?.pixels,
                            label: "\(source)\(width) × \(height)", scale: scale)
         } else {
             let title = owner?.recording == nil ? "截图" : "录屏"

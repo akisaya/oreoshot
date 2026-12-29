@@ -242,8 +242,10 @@ final class DrawingView: NSView, NSTextFieldDelegate {
             if let i = marks.firstIndex(where: { $0.id == draft.id }) { marks[i] = draft }
             else { marks.append(draft) }
         }
-        if let photo { photo.draw(marks) }
-        else { marks.forEach { $0.draw(on: nil) } }
+        // Inline markup stays transparent over SelectionOverlay's frozen image.
+        // Mosaic still needs the original pixels to draw its patch.
+        if region == nil, let photo { photo.draw(marks) }
+        else { marks.forEach { $0.draw(on: photo) } }
         context.restoreGState()
 
         if let crop = editor.crop {

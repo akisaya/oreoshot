@@ -32,6 +32,24 @@ struct Regression {
         precondition(standard.region(rectInPoints)?.placement == CGRect(x: 10, y: -15, width: 30, height: 10))
         print("PASS exact ScreenCaptureKit source rectangles, 1x/2x output and multi-display coordinates")
 
+        // Every edge can independently land on a half point. Reconstruct the
+        // original pixels from the padded request without scaling or shifting.
+        for bits in 0..<16 {
+            func half(_ mask: Int) -> CGFloat { bits & mask == 0 ? 0 : 0.5 }
+            let rect = CGRect(between: CGPoint(x: 10 + half(1), y: 5 + half(2)),
+                              and: CGPoint(x: 200 - half(4), y: 120 - half(8)))
+            let region = display.region(rect)!
+            let request = region.screenshotRequest
+            let config = request.region.configuration(cursor: false)
+            precondition(config.sourceRect == rect.integral && config.width == 380 && config.height == 230)
+            precondition((request.crop == nil) == (bits == 0))
+            let crop = request.crop ?? CGRect(x: 0, y: 0, width: config.width, height: config.height)
+            precondition(crop == crop.integral && crop.width == CGFloat(region.width) && crop.height == CGFloat(region.height))
+            precondition(crop.offsetBy(dx: 20, dy: 10) == rect.applying(CGAffineTransform(scaleX: 2, y: 2)))
+        }
+        precondition(standard.region(rectInPoints)!.screenshotRequest.crop == nil)
+        print("PASS all 16 Retina edge alignments preserve screenshot pixels and placement")
+
         let shot = Shot("test", photo: photo)
         let rect = Mark(tool: .rectangle, color: NSColor(rgb: 0xFF4C50), width: 6, points: [CGPoint(x: 130, y: 110), CGPoint(x: 30, y: 65)])
         shot.put(rect)
@@ -204,6 +222,15 @@ struct Regression {
     }
 
     @MainActor
+    static func frozenLayer(in view: SelectorView) -> CALayer {
+        view.updateLayer()
+        let pixels = (view.markup.croppedPhoto ?? view.background)!.pixels
+        let layers = view.layer!.sublayers!.filter { ($0.contents as AnyObject?) === pixels }
+        precondition(layers.count == 1 && layers[0].frame == view.visibleSelection)
+        return layers[0]
+    }
+
+    @MainActor
     static func testInlineCrop(photo: Photo) async {
         let session = CaptureSession()
         let frame = CGRect(x: -5000, y: 150, width: 836, height: 470)
@@ -246,6 +273,7 @@ struct Regression {
         view.perform(.tool(.arrow))
         let canvas = view.editor.canvas!
         for _ in 0..<200 where view.background == nil { await Task.yield() }
+        let frozen = frozenLayer(in: view)
         let arrow = Mark(tool: .arrow, color: .green, width: 4, points: [CGPoint(x: 115, y: 92), CGPoint(x: 300, y: 240)])
         view.markup.put(arrow)
         key("k", 40, .command)
@@ -254,11 +282,14 @@ struct Regression {
         key("\r", 36)
         precondition(result == nil && view.visibleSelection == expected && canvas.frame == expected)
         precondition(canvas.photo?.size == CGSize(width: 739, height: 495) && canvas.scale == 0.5)
+        precondition(frozenLayer(in: view) === frozen)
         precondition(view.markup.marks[0].start == CGPoint(x: 30, y: 50))
         key("z", 6, .command)
         precondition(canvas.frame == display.bounds && view.markup.marks[0].start == arrow.start)
+        precondition(frozenLayer(in: view) === frozen)
         key("z", 6, [.shift, .command])
         precondition(canvas.frame == expected)
+        precondition(frozenLayer(in: view) === frozen)
         session.finish(.pin)
         guard case .completed(let shot, .pin) = result else { fatalError("Expected cropped pin") }
         precondition(shot.placement == display.region(expected)?.placement && shot.photo.size == CGSize(width: 739, height: 495))
@@ -935,9 +966,37 @@ struct Regression {
         for _ in 0..<200 where view.background == nil { await Task.yield() }
         precondition(reads.count == 1 && reads[0].window == front && view.background?.size.width == 980)
         precondition(view.region!.configuration(cursor: false).ignoreShadowsSingleWindow)
-        view.perform(.tool(.arrow))
-        precondition(view.isAnnotating && view.editor.canvas!.frame == target)
+        let frozen = frozenLayer(in: view)
+        for tool in Tool.allCases {
+            view.perform(.tool(tool))
+            precondition(view.isAnnotating && view.editor.canvas!.frame == target)
+            precondition(frozenLayer(in: view) === frozen && reads.count == 1)
+        }
+        let canvas = view.editor.canvas!
+        func drawMarkup() -> NSBitmapImageRep {
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 980, pixelsHigh: 540, bitsPerSample: 8,
+                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                       colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let context = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
+            context.clear(canvas.extent)
+            context.translateBy(x: 0, y: canvas.extent.height)
+            context.scaleBy(x: 2, y: -2)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            canvas.draw(canvas.bounds)
+            return rep
+        }
+        precondition(drawMarkup().colorAt(x: 110, y: 110)!.alphaComponent == 0)
+        view.markup.put(Mark(tool: .mosaic, color: .black, width: 5,
+                             points: [CGPoint(x: 80, y: 80), CGPoint(x: 200, y: 200)]))
+        let mosaic = drawMarkup()
+        precondition(mosaic.colorAt(x: 110, y: 110)!.alphaComponent == 1)
+        precondition(mosaic.colorAt(x: 250, y: 110)!.alphaComponent == 0)
+        view.perform(.undo)
         view.perform(.adjust)
+        precondition(frozenLayer(in: view) === frozen)
+        print("PASS tool switching reuses the frozen layer and draws only markup above it")
         drag(view, dx: 12.5, dy: -3.5)
         precondition(view.region?.window == nil && view.background == nil && view.selection.size == target.size)
         view.clear()
