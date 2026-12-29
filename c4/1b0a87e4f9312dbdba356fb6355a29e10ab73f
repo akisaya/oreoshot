@@ -1,0 +1,19 @@
+README.md
+  s_70b920bac13fd5::t_a4350659a6020f 165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "c41b0a87e4f9312dbdba356fb6355a29e10ab73f",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
