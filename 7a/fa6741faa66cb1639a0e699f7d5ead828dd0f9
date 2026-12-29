@@ -1,0 +1,48 @@
+Sources/OreoShot/HotKeys.swift
+  s_70b920bac13fd5::t_0afca629285896 28-30,59-61,70-91
+  s_70b920bac13fd5::t_48b585f81ff65d 26-27,58,65-66
+  s_70b920bac13fd5::t_98b000105efc11 103-104,109-124,145,208
+  s_b0f310d60b4405::t_83d4c20f7d8135 67-68
+Resources/Info.plist
+  s_70b920bac13fd5::t_0afca629285896 18,20
+README.md
+  s_70b920bac13fd5::t_6827a6fad66fc6 7
+  s_70b920bac13fd5::t_c095e1b1b05002 36,41
+  s_70b920bac13fd5::t_92d7a05dc06b11 30-32
+Tests/Regression.swift
+  s_70b920bac13fd5::t_8c2ff1dba832d9 589-619
+  s_70b920bac13fd5::t_48b585f81ff65d 577-586
+Sources/OreoShot/Studio.swift
+  s_70b920bac13fd5::t_0afca629285896 94-97,99
+  s_70b920bac13fd5::t_98b000105efc11 35-36,48,50-51,79,102-118,122,166-170,173,180,184-186
+  s_b0f310d60b4405::t_a1837ade2dadc4 100-101
+Sources/OreoShot/Application.swift
+  s_70b920bac13fd5::t_0afca629285896 149-155,165
+Sources/OreoShot/Workspace.swift
+  s_70b920bac13fd5::t_92d7a05dc06b11 503-509,527-528,531,536-537,539-540,544,547-548,552-553,567
+  s_70b920bac13fd5::t_c095e1b1b05002 196-197,199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "7afa6741faa66cb1639a0e699f7d5ead828dd0f9",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_b0f310d60b4405": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_4qdxyi8u88wt",
+        "model": "DeepSeek-V4.1-Flash"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
