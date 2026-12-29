@@ -25,7 +25,14 @@
 
 OreoShot 是一款原生 Mac 截图工具，需要 **macOS 14 或更高版本**。双击 `OreoShot.app` 后，在菜单栏找到猫头图标。启动时不会弹出编辑器，也不占用 Dock。
 
-**从源码安装**　准备好 Swift 5.10 或更高版本和 macOS SDK。在 GitHub 仓库首页选择「Code → Download ZIP」，解压后用终端进入项目根目录，运行以下命令。
+**下载安装**　在 [GitHub Releases](https://github.com/akisaya/oreoshot/releases) 选择 `OreoShot-版本号-macOS-universal.zip`，同一个包支持 Apple 芯片和 Intel Mac。解压后，把 `OreoShot.app` 拖入「应用程序」，再双击打开。如果还没有已发布的安装包，可以按下方步骤从源码安装。
+
+**首次打开**　当前分发包未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认文件来自本仓库的 Release。确认信任后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 前往「系统设置 → 隐私与安全性」，找到 OreoShot，点击「仍要打开」并确认。无需安装证书或关闭系统安全保护。若系统提示文件已损坏或含有恶意软件，请停止安装。
+
+<details>
+<summary>从源码安装</summary>
+
+准备好 Swift 5.10 或更高版本和 macOS SDK。在 GitHub 仓库首页选择「Code → Download ZIP」，解压后用终端进入项目根目录，运行以下命令。
 
 ```sh
 ./Scripts/setup-signing.sh
@@ -34,6 +41,8 @@ open dist/OreoShot.app
 ```
 
 第一条命令会在登录钥匙串中创建或复用本机代码签名证书，每台 Mac 只需执行一次。以后更新源码，运行后两条命令即可。重新打开前，请先保存需要的图片并退出旧版。
+
+</details>
 
 **首次截图或录屏**　按系统提示，在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 OreoShot，然后从猫头菜单退出并重新打开应用。部分系统版本将这项权限称为「屏幕录制」。
 
@@ -146,7 +155,7 @@ open dist/OreoShot.app
 <details>
 <summary><strong>已允许屏幕录制，为什么仍提示授权？</strong></summary>
 
-先保存需要的图片，从菜单栏选择「退出 OreoShot」。在系统录屏权限列表中移除旧条目，用「+」添加当前运行的 `OreoShot.app`，开启权限后再启动。自己构建时请保留原来的签名证书和私钥，避免每次构建都更换签名身份。
+允许打开应用和允许录屏是两项独立的授权。升级临时签名版本，或在本机编译版和下载版之间切换时，macOS 可能要求重新授权。先保存需要的图片，从菜单栏选择「退出 OreoShot」。在系统录屏权限列表中移除旧条目，用「+」添加当前使用的 `OreoShot.app`，开启权限后再启动。自己构建时请保留原来的签名证书和私钥。
 
 </details>
 
@@ -172,6 +181,7 @@ OreoShot 使用 SwiftUI、AppKit、ScreenCaptureKit 和 AVFoundation，无第三
 - [签名脚本](Scripts/setup-signing.sh)在登录钥匙串中创建或复用本地自签名证书 `OreoShot Local Code Signing`。私钥不可导出，证书指纹保存在 `~/Library/Application Support/OreoShot/signing-identity`。
 - [构建脚本](Scripts/build.sh)验证签名后，在 `dist/` 生成适用于当前 Mac 架构的应用和 ZIP 包。本机签名版本未经 Apple 公证。请运行打包后的应用，直接运行 Swift 编译产物会跳过应用打包和本机签名。
 - 运行 [`./Scripts/test.sh`](Scripts/test.sh) 执行回归测试。测试使用模拟显示器、登录项和示例图片，会短暂显示测试窗口，无需录屏权限。
+- [GitHub Actions 打包与发布](docs/releasing.md) 介绍通用包、发布签名和 Release 草稿的生成流程。
 
 </details>
 
