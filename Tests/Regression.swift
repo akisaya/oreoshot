@@ -91,6 +91,8 @@ struct Regression {
         let example = studio.current!
         testCrop(photo: photo)
         await testInlineCrop(photo: example.photo)
+        await testColorPicker()
+        await testColorLoupe()
         await testSelection(photo: example.photo)
         testTextEntry(photo: example.photo)
         testShortcuts()
@@ -270,6 +272,112 @@ struct Regression {
         guard case .completed(let saved, .save) = result else { fatalError("Expected delayed crop") }
         precondition(saved.photo.size == CGSize(width: 739, height: 495) && reads == 2)
         print("PASS inline Retina crop, cancel, keyboard confirmation, unchanged frozen source and early export")
+    }
+
+    @MainActor
+    static func testColorPicker() async {
+        precondition(PickedColor(.black)?.hex == "#000000")
+        precondition(PickedColor(.white)?.hex == "#FFFFFF")
+        let sample = NSColor(srgbRed: 0, green: 0.5, blue: 0.75, alpha: 1)
+        let value = PickedColor(sample)!
+        precondition(value.hex == "#0080BF" && PickedColor(value.color) == value)
+        precondition(PickedColor(NSColor(displayP3Red: 1, green: 0, blue: 0, alpha: 1))?.hex == "#FF0000")
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("original", forType: .string)
+        let original = board.changeCount
+        var next: NSColor?
+        var calls = 0
+        let picker = ScreenColorPicker(pasteboard: board) {
+            calls += 1
+            return next
+        }
+        let studio = Studio(colorPicker: picker)
+        let ink = studio.editor.ink
+        studio.pickColor()
+        studio.pickColor()
+        precondition(studio.busy)
+        for _ in 0..<100 where studio.busy { await Task.yield() }
+        precondition(!studio.busy && calls == 1 && board.changeCount == original && studio.editor.ink == ink)
+        next = sample
+        studio.pickColor()
+        for _ in 0..<100 where studio.busy { await Task.yield() }
+        precondition(!studio.busy && studio.window == nil && studio.current == nil && studio.editor.ink == ink)
+        precondition(board.string(forType: .string) == value.hex)
+        next = nil
+        let copied = board.changeCount
+        studio.pickColor()
+        for _ in 0..<100 where studio.busy { await Task.yield() }
+        precondition(!studio.busy && calls == 3 && board.changeCount == copied)
+        print("PASS standalone sRGB picker, HEX clipboard, cancellation, re-entry and unchanged editor ink")
+    }
+
+    @MainActor
+    static func testColorLoupe() async {
+        // Each coordinate has a unique sRGB value. The first row is the top of the image.
+        let width = 960, height = 560
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+        for i in 0..<(width * height) {
+            bytes[i * 4] = UInt8(truncatingIfNeeded: i >> 16)
+            bytes[i * 4 + 1] = UInt8(truncatingIfNeeded: i >> 8)
+            bytes[i * 4 + 2] = UInt8(truncatingIfNeeded: i)
+            bytes[i * 4 + 3] = 255
+        }
+        let image = context.makeImage()!
+        for (x, y) in [(0, 0), (959, 0), (0, 559), (959, 559), (121, 57), (895, 558)] {
+            let patch = ColorPatch(image: image, x: x, y: y)!
+            precondition(patch.pixels.width == 15 && patch.pixels.height == 9)
+            precondition(patch.value.rgb == y * width + x)
+        }
+        precondition(ColorPatch(image: image, x: -1, y: 5) == nil)
+        let bounds = CGRect(x: -480, y: -60, width: 480, height: 280)
+        for x in [-480, -240, -1] {
+            for y in [-60, 80, 219] {
+                let target = CGPoint(x: x, y: y)
+                let frame = colorPanelFrame(near: target, size: ColorLoupe.size, in: bounds)
+                precondition(bounds.contains(frame) && !frame.contains(target))
+            }
+        }
+        print("PASS magnified sRGB pixel at edges and corners, unobstructed readout on offset displays")
+
+        let offscreen = (NSScreen.screens.map { $0.frame.maxX }.max() ?? 0) + 1024
+        let left = PickerPanel(frame: CGRect(x: offscreen, y: 0, width: 960, height: 560), image: image)
+        let right = PickerPanel(frame: CGRect(x: offscreen + 960, y: 60, width: 480, height: 280), image: image)
+        let session = PickerSession(panels: [left, right])
+        func sendKey(_ code: UInt16) {
+            NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                windowNumber: left.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code)!)
+        }
+        let result = Task { await session.run() }
+        for _ in 0..<100 where !right.isVisible { await Task.yield() }
+        precondition(left.isVisible && right.isVisible)
+        session.track(at: CGPoint(x: left.frame.minX + 20, y: left.frame.maxY - 10))
+        precondition(left.pixel == CGPoint(x: 20, y: 10) && left.value?.rgb == 10 * width + 20)
+        let pointer = CGPoint(x: right.frame.minX + 13.5, y: right.frame.maxY - 5)
+        session.track(at: pointer)
+        precondition(right.pixel == CGPoint(x: 27, y: 10) && right.value?.rgb == 10 * width + 27)
+        sendKey(124)
+        sendKey(126)
+        session.track(at: pointer)
+        precondition(right.pixel == CGPoint(x: 28, y: 9))
+        sendKey(36)
+        let color = await result.value
+        precondition(color == NSColor(rgb: 9 * width + 28) && !left.isVisible && !right.isVisible)
+        let cancel = PickerSession(panels: [left])
+        let cancelled = Task { await cancel.run() }
+        for _ in 0..<100 where !left.isVisible { await Task.yield() }
+        cancel.track(at: CGPoint(x: left.frame.minX, y: left.frame.maxY))
+        sendKey(123)
+        precondition(left.pixel == .zero)
+        sendKey(53)
+        let empty = await cancelled.value
+        precondition(empty == nil && !left.isVisible)
+        print("PASS switching displays at 1x/2x, single-pixel arrow keys, Return, Escape and panel teardown")
     }
 
     // Exercise the real panel without taking a screenshot or requesting screen access.
@@ -562,6 +670,8 @@ struct Regression {
         defer { store.removePersistentDomain(forName: suite) }
         var settings = ShortcutSettings.load(store)
         precondition(settings.values[.capture]?.label == "⌃⌘2")
+        precondition(settings.activeCombo(for: .pickColor)?.label == "⌃⌘5")
+        precondition(settings.conflict(settings.values[.pickColor]!, for: .capture) != nil)
         precondition(settings.conflict(settings.values[.togglePins]!, for: .capture) != nil)
         func combination(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> KeyCombo? {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 2,
@@ -586,10 +696,19 @@ struct Regression {
         print("PASS native menu shortcuts for defaults, shifted letters, function keys, arrows, return, tab and space")
         settings.values[.capture] = custom
         settings.values[.pinClipboard] = nil
+        settings.values[.pickColor] = nil
         struct PreviousSettings: Encodable { let values: [Shortcut: KeyCombo] }
+        let pickerKey = ShortcutSettings.standard.values[.pickColor]!
+        let occupied = try! JSONEncoder().encode(PreviousSettings(values: [.capture: pickerKey]))
+        store.set(occupied, forKey: "globalShortcuts")
+        precondition(ShortcutSettings.load(store).values == [.capture: pickerKey])
+        settings.save(store)
+        precondition(ShortcutSettings.load(store).values[.pickColor] == nil)
         let previous = try! JSONEncoder().encode(PreviousSettings(values: settings.values))
         store.set(previous, forKey: "globalShortcuts")
+        settings.values[.pickColor] = pickerKey
         precondition(ShortcutSettings.load(store) == settings)
+        print("PASS picker shortcut migration, existing assignments and explicitly cleared bindings")
         let studio = Studio(shortcutStore: store)
         studio.setShortcutEnabled(.capture, false)
         precondition(studio.shortcutLabel(.capture).isEmpty && !studio.unavailable.contains(.capture))

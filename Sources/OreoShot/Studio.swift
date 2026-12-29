@@ -19,6 +19,7 @@ final class Studio: ObservableObject {
     let editor = Editor()
     private let hotKeys = HotKeys()
     private let session = CaptureSession()
+    private let colorPicker: ScreenColorPicker
     private var presentEditor: (() -> Void)?
     weak var window: NSWindow?
     weak var settingsPanel: SettingsPanel?
@@ -45,7 +46,9 @@ final class Studio: ObservableObject {
     private let loginItem: LoginItemService
     @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
 
-    init(loginItem: LoginItemService = SMAppService.mainApp, shortcutStore: UserDefaults = .standard) {
+    init(loginItem: LoginItemService = SMAppService.mainApp, shortcutStore: UserDefaults = .standard,
+         colorPicker: ScreenColorPicker? = nil) {
+        self.colorPicker = colorPicker ?? ScreenColorPicker()
         self.loginItem = loginItem
         self.shortcutStore = shortcutStore
         shortcuts = ShortcutSettings.load(shortcutStore)
@@ -86,6 +89,7 @@ final class Studio: ObservableObject {
             case .capture: self.capture()
             case .pinClipboard: self.clipboard(pin: true)
             case .togglePins: self.togglePins()
+            case .pickColor: self.pickColor()
             }
         }
         unavailable = hotKeys.bind(shortcuts)
@@ -257,10 +261,20 @@ final class Studio: ObservableObject {
         if clearCurrent { example() }
     }
 
+    func pickColor() {
+        guard !busy, editingShortcut == nil, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
+        busy = true
+        Task { [self] in
+            await colorPicker.pick()
+            busy = false
+        }
+    }
+
     func capture(full: Bool = false, record: Bool = false) {
         guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
         let displays = CaptureDisplay.connected
         guard !displays.isEmpty else { return }
+        colorPicker.dismissConfirmation()
         let pointer = NSEvent.mouseLocation
         if settingsPanel?.isVisible == true { settingsPanel?.close() }
         popover = nil

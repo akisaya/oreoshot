@@ -162,6 +162,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         add("区域截图", #selector(region), key: .capture)
         add("全屏截图", #selector(full))
         add("剪贴板贴图", #selector(pinClipboard), key: .pinClipboard)
+        add("拾色器", #selector(pickColor), key: .pickColor)
         add("录屏…", #selector(record))
         if !studio.pins.isEmpty {
             add(studio.pinsHidden ? "显示全部贴图" : "隐藏全部贴图", #selector(togglePins), key: .togglePins)
@@ -181,6 +182,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func record() { studio.capture(record: true) }
+    @objc private func pickColor() { studio.pickColor() }
     @objc private func stopRecording() { studio.recording?.stop() }
     @objc private func show() { studio.show() }
     @objc private func preferences() { studio.showSettings() }

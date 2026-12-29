@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
+  <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
@@ -74,6 +74,21 @@ open dist/OreoShot.app
 - **修改标注**　按 <kbd>V</kbd> 选中并拖动标注，或调整颜色和线宽。双击文字重新编辑，按 <kbd>Delete</kbd> 删除选中项。
 - **导出**　右下角依次是贴图、复制和保存。复制或保存会把标注合并到图片中，画布缩放不会改变导出尺寸。用马赛克遮挡敏感信息时，请在分享前检查导出结果。
 
+## 拾色器
+
+按 <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>5</kbd> 或选择「猫头菜单 → 拾色器」。画面会暂时固定，指针旁的放大镜同步显示目标像素的色块、HEX 和 RGB。靠近屏幕右边缘时，放大镜会移到左侧。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/picker-dark.webp">
+    <img src="docs/images/picker-light.webp" width="352" alt="在富士山山顶取色，放大镜中央框出一个像素，下方显示色块、#F2BF90 和 RGB 242, 191, 144。">
+  </picture>
+</p>
+
+用方向键逐像素微调，单击或按 <kbd>Return</kbd> 复制 `#RRGGBB` 格式的 sRGB 色值。按 <kbd>Esc</kbd> 或右键取消，剪贴板内容保持不变。取色不会生成截图记录。
+
+未授权屏幕录制时，OreoShot 会调用 macOS 系统取色器，仍可单击复制色值。
+
 ## 快捷键
 
 | 默认键 | 全局操作 |
@@ -81,6 +96,7 @@ open dist/OreoShot.app
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>2</kbd> | 截取窗口或区域，录制时用于停止录屏 |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>3</kbd> | 把剪贴板里的图片直接贴到桌面 |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>4</kbd> | 隐藏或显示全部贴图 |
+| <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>5</kbd> | 拾取屏幕颜色，复制 HEX 色值 |
 
 <kbd>⌃</kbd> 是 Control，<kbd>⌘</kbd> 是 Command，<kbd>⌥</kbd> 是 Option。
 
@@ -137,7 +153,7 @@ open dist/OreoShot.app
 <details>
 <summary><strong>快捷键被占用，如何更换或清除？</strong></summary>
 
-点击对应按键框，按包含 ⌃、⌥ 或 ⌘ 的组合键，也可单独使用 F1–F20。录入时按 Esc 取消，按 Delete 清除绑定。「恢复默认」会重置并启用三项默认快捷键。
+点击对应按键框，按包含 ⌃、⌥ 或 ⌘ 的组合键，也可单独使用 F1–F20。录入时按 Esc 取消，按 Delete 清除绑定。「恢复默认」会重置并启用所有默认快捷键。
 
 </details>
 
