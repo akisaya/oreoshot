@@ -2,3 +2,10 @@
 .swiftpm/
 .DS_Store
 dist/
+
+# Local code-signing certificates and backups
+/Certificates/
+*.p12
+*.pfx
+OreoShot-CI.pem
+OreoShot-CI-Signing*.zip

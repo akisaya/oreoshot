@@ -23,6 +23,8 @@ jobs:
         run: ./Scripts/test.sh
       - name: Build and verify the arm64 app
         run: ./Scripts/build.sh --ci
+      - name: Test release signing with a disposable certificate
+        run: ./Scripts/test-release.sh
       - name: Upload the test ZIP
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

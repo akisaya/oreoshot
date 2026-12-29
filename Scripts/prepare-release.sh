@@ -31,8 +31,16 @@ if [[ -n "${OREOSHOT_SIGNING_P12:-}" || -n "${OREOSHOT_SIGNING_PASSWORD:-}" ]]; 
     fi
     printf '%s' "$OREOSHOT_SIGNING_P12" | /usr/bin/base64 -D > "$stage/identity.p12"
     unset OREOSHOT_SIGNING_P12
+    # codesign still consults the user search list to build the certificate
+    # chain with --keychain. delete-keychain removes our entry on exit.
+    security list-keychains -d user > "$stage/keychains"
+    search=("$keychain")
+    while IFS= read -r path; do
+        search+=("$path")
+    done < <(sed -E 's/^[[:space:]]*"(.*)"$/\1/' "$stage/keychains")
     password=$(openssl rand -hex 32)
     security create-keychain -p "$password" "$keychain"
+    security list-keychains -d user -s "${search[@]}"
     security unlock-keychain -p "$password" "$keychain"
     security import "$stage/identity.p12" -k "$keychain" -P "$OREOSHOT_SIGNING_PASSWORD" -x -T /usr/bin/codesign
     unset OREOSHOT_SIGNING_PASSWORD
@@ -41,6 +49,10 @@ if [[ -n "${OREOSHOT_SIGNING_P12:-}" || -n "${OREOSHOT_SIGNING_PASSWORD:-}" ]]; 
     identity=$(security find-identity -p codesigning "$keychain" | awk '/^[[:space:]]*[0-9]+\)/ {print $2}' | sort -u)
     if [[ ! "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
         echo "发布证书必须包含且仅包含一个代码签名身份和对应的私钥。" >&2
+        exit 1
+    fi
+    if ! security find-identity -p codesigning | grep -F "$identity" >/dev/null; then
+        echo "钥匙串搜索列表中找不到已导入的签名身份。" >&2
         exit 1
     fi
     codesign --force --keychain "$keychain" --sign "$identity" --identifier studio.oreoshot.mac "$app"

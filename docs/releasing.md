@@ -28,6 +28,8 @@
 
 默认无需配置任何密钥。测试包使用临时签名（ad hoc），没有发布证书时 Release 也沿用该签名。构建内容变化后，macOS 可能再次要求录屏授权。[Apple 对应用身份的说明](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)介绍了签名与版本识别的关系。
 
+每次构建还会在独立目录用一次性证书试签，核对解压后的证书和校验值，并检查钥匙串搜索列表已恢复。试签不读取发布密钥，也不会覆盖供下载的测试包。
+
 **可选的固定发布签名**　若要让 Release 延续同一个签名身份，请准备一张专用于发布的代码签名证书和配套私钥，导出为带密码的 `.p12` 文件。保留备份，后续版本复用同一身份。本机开发证书的私钥不可导出，继续仅供本机构建使用。
 
 在仓库的 **Settings → Environments** 新建 `macos-release`，限制为受信任的版本标签，建议启用发布审批。仅在该环境的 **Environment secrets** 配置下列两项，详见 [GitHub 签名指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)。
@@ -46,6 +48,7 @@
 ```sh
 ./Scripts/test.sh
 ./Scripts/build.sh --ci
+./Scripts/test-release.sh
 ./Scripts/prepare-release.sh "v$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
 ```
 
