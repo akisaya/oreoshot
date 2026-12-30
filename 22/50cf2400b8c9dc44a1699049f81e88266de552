@@ -1,0 +1,34 @@
+Sources/OreoShot/Workspace.swift
+  s_70b920bac13fd5::t_35beee5fc108d6 502-506
+Sources/OreoShot/ClipboardImage.swift
+  s_70b920bac13fd5::t_abca1d1f96d939 2,8-15,19,32,54-63,70-76
+Tests/Regression.swift
+  s_70b920bac13fd5::t_b7af96eb04afca 149,158-160,163-170,473-492,994,1000,1006,1031-1032,1035,1052,1056-1057,1059-1060,1065-1066,1215
+  s_70b920bac13fd5::t_8df7d30514475f 161-162
+Resources/Info.plist
+  s_70b920bac13fd5::t_ef6bea3a0d4ae4 18,20
+Sources/OreoShot/Application.swift
+  s_70b920bac13fd5::t_bc3f238e2f74a5 9
+  s_70b920bac13fd5::t_47f6c731bcbb55 10,28,32-44,46,52,72-75
+  s_70b920bac13fd5::t_35beee5fc108d6 48-51,224
+Sources/OreoShot/Studio.swift
+  s_70b920bac13fd5::t_3a585d762aa24f 384-386
+  s_70b920bac13fd5::t_35beee5fc108d6 27,230-232,318-324,480,539
+  s_70b920bac13fd5::t_c11973115dab78 32-33,203-206,213,279,302-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "2250cf2400b8c9dc44a1699049f81e88266de552",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
