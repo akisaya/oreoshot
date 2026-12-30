@@ -1,0 +1,24 @@
+docs/releasing.md
+  s_70b920bac13fd5::t_0bdc314311b0af 46-49,51-53,56-59,69
+  s_70b920bac13fd5::t_49d710c865584f 50,54-55
+Scripts/setup-signing.sh
+  s_70b920bac13fd5::t_112af10cfd9c45 12-33,36-37,40-41,44,46-50,52
+README.md
+  s_70b920bac13fd5::t_0bdc314311b0af 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "31af2ad54b134fa9bb85ecca17c0a1d9080a350e",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
