@@ -1,0 +1,23 @@
+docs/releasing.md
+  s_70b920bac13fd5::t_4f8dbc509956e2 9,16,24-25,35
+.github/workflows/macos.yml
+  s_70b920bac13fd5::t_4f8dbc509956e2 59,63
+README.md
+  s_70b920bac13fd5::t_4f8dbc509956e2 28,184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "5a4138d90d6c078f7a9ebcc6b8b389a125ff33e2",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
