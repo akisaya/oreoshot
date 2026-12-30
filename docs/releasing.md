@@ -43,6 +43,20 @@
 
 固定自签名可以减少因签名身份变化导致的重复授权。当前工作流不执行 Apple 公证，首次打开可能仍需[手动确认](https://support.apple.com/zh-cn/102445)。如果以后希望通过 Gatekeeper 的常规分发检查，需要配置 Developer ID Application 签名、强化运行时、安全时间戳和 [Apple 公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
+## 本地签名
+
+日常构建运行 `./Scripts/build.sh`，生成 `dist/OreoShot.app` 和 `dist/OreoShot-macOS-arm64.zip`。默认使用本机开发证书。
+
+如果你维护发布版本，且登录钥匙串中已有与 CI 相同的证书和私钥，可以按指纹切换本机签名。运行以下命令，核对列表中的证书与发布版一致后，输入对应的 40 位 SHA-1 指纹。普通开发者无需获取发布私钥。
+
+```sh
+security find-identity -p codesigning
+read -r identity
+./Scripts/setup-signing.sh --identity "$identity" && ./Scripts/build.sh
+```
+
+选择只需执行一次。再次运行 `./Scripts/setup-signing.sh` 会检查当前身份。若证书或私钥缺失，构建会停止。切换前的指纹保存在 `~/Library/Application Support/OreoShot/signing-identity.previous`，需要回退时可以用同一命令指定原指纹。
+
 ## 本地验证
 
 ```sh
@@ -52,4 +66,4 @@
 ./Scripts/prepare-release.sh "v$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
 ```
 
-测试包位于 `dist/ci/`，待发布的文件位于 `dist/release/`。日常开发仍运行 `./Scripts/build.sh`，继续使用原来的本机证书和 `dist/OreoShot.app`。
+测试包位于 `dist/ci/`，待发布的文件位于 `dist/release/`。`--ci` 不会使用或更改日常构建的签名配置。

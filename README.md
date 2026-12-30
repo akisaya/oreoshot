@@ -178,7 +178,7 @@ open dist/OreoShot.app
 
 OreoShot 使用 SwiftUI、AppKit、ScreenCaptureKit 和 AVFoundation，无第三方运行时依赖。
 
-- [签名脚本](Scripts/setup-signing.sh)在登录钥匙串中创建或复用本地自签名证书 `OreoShot Local Code Signing`。私钥不可导出，证书指纹保存在 `~/Library/Application Support/OreoShot/signing-identity`。
+- [签名脚本](Scripts/setup-signing.sh)首次运行时默认创建或复用本机证书 `OreoShot Local Code Signing`，私钥不可导出。后续运行会沿用 `~/Library/Application Support/OreoShot/signing-identity` 中保存的证书指纹。维护者也可以[选用与发布版相同的签名证书](docs/releasing.md#本地签名)。
 - [构建脚本](Scripts/build.sh)验证签名后，在 `dist/` 生成适用于 Apple 芯片的应用和 ZIP 包。本机签名版本未经 Apple 公证。请运行打包后的应用，直接运行 Swift 编译产物会跳过应用打包和本机签名。
 - 运行 [`./Scripts/test.sh`](Scripts/test.sh) 执行回归测试。测试使用模拟显示器、登录项和示例图片，会短暂显示测试窗口，无需录屏权限。
 - [GitHub Actions 打包与发布](docs/releasing.md) 介绍 arm64 安装包、发布签名和 Release 草稿的生成流程。
