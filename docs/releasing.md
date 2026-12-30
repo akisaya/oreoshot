@@ -6,14 +6,14 @@
 | --- | --- |
 | 向 `main` 提交拉取请求 | 运行测试和打包检查，无需签名密钥 |
 | 推送到 `main` 或在 Actions 里选择 Run workflow | 在运行页面的 Artifacts 下保留测试 ZIP 14 天 |
-| 推送与应用版本对应的标签，如 `v1.3.18` | 在测试成功后，用同一份构建产物生成 Release 草稿，附带 arm64 ZIP 和 SHA-256 校验文件 |
+| 推送与应用版本对应的标签，如 `v1.3.18` | 测试、打包和签名校验通过后，自动公开发布 GitHub Release，附带 arm64 ZIP 和 SHA-256 校验文件 |
 
 下载 [Actions 测试包](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 需要登录 GitHub。面向普通用户分发时，请使用已公开的 [Releases](https://github.com/akisaya/oreoshot/releases)。
 
 ## 发布一个版本
 
 1. 在 [Info.plist](../Resources/Info.plist) 中更新版本号和构建号，将修改合入 `main`，确认 CI 通过。
-2. 在要发布的提交上创建并推送版本标签。以下命令会读取当前版本号。
+2. 在测试 Mac 上检查首次打开、截图授权和从上一版升级的体验。确认可以公开分发后，在要发布的提交上创建并推送版本标签。以下命令会读取当前版本号。
 
    ```sh
    version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
@@ -21,8 +21,8 @@
    git push origin "refs/tags/v$version"
    ```
 
-3. 打开 Release 草稿，下载 ZIP 和同名的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c OreoShot-1.3.18-macOS-arm64.zip.sha256`，将示例版本替换为本次版本。
-4. 在测试 Mac 上检查首次打开、截图授权和从上一版升级的体验。核对发布说明后，选择 **Publish release**。
+3. 在 [GitHub Actions](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 查看标签任务。标签必须符合 `v主版本.次版本.修订号` 格式，并与应用版本一致。任务成功后，安装包会自动出现在 [Releases](https://github.com/akisaya/oreoshot/releases)。
+4. 下载该版本的 ZIP 和同名的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c OreoShot-1.3.18-macOS-arm64.zip.sha256`，将示例版本替换为本次版本。
 
 ## 签名和权限
 
@@ -32,7 +32,7 @@
 
 **可选的固定发布签名**　若要让 Release 延续同一个签名身份，请准备一张专用于发布的代码签名证书和配套私钥，导出为带密码的 `.p12` 文件。保留备份，后续版本复用同一身份。本机开发证书的私钥不可导出，继续仅供本机构建使用。
 
-在仓库的 **Settings → Environments** 新建 `macos-release`，限制为受信任的版本标签，建议启用发布审批。仅在该环境的 **Environment secrets** 配置下列两项，详见 [GitHub 签名指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)。
+在仓库的 **Settings → Environments** 新建 `macos-release`，限制为受信任的版本标签。若该环境启用了人工审批，发布任务会等审批通过后再继续。仅在该环境的 **Environment secrets** 配置下列两项，详见 [GitHub 签名指南](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)。
 
 | 名称 | 内容 |
 | --- | --- |
