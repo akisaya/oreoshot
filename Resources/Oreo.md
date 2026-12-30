@@ -1,6 +1,40 @@
 # OreoShot 图标
 
-[Oreo.png](Oreo.png) 是当前使用的扁平图标原图。Oreo 的两只眼睛都弯成笑眼，白色取景框位于猫脸外侧。构建时 [Icon.swift](../Scripts/Icon.swift) 添加 macOS 图标的圆角和透明留白，并生成各尺寸的图标。[菜单栏单色模板](../Sources/OreoShot/StatusIcon.swift) 在笑眼猫头外侧绘制四个圆角，猫耳与取景框之间留有空隙。
+[Oreo.png](Oreo.png) 根据 Oreo 的照片重新设计。两片黑斑在额头中间留出一道白缝，画面左侧的黑斑停在耳根，右侧的黑斑向右下方延伸，在脸颊外缘收尖。粉色只留在耳朵内侧，圆白脸上保留双笑眼和小小的 W 形微笑。
+
+构建时 [Icon.swift](../Scripts/Icon.swift) 添加 macOS 图标的圆角和透明留白，并生成各尺寸的图标。README 使用其中 256 像素的[图标](../docs/images/oreoshot.png)。[菜单栏单色模板](../Sources/OreoShot/StatusIcon.swift) 在 20 × 18 点的画布上单独绘制，保留不对称的花纹、笑眼和外圈取景框。
+
+## 调整右侧黑斑的提示词
+
+使用内置 image_gen，以去掉粉色鼻子的版本为输入。
+
+```text
+Use case: precise-object-edit. Image 1 is the exact OreoShot app icon to refine. Make ONE small, very precise change on the viewer's RIGHT cheek. Remove the inward-curling end of the black fur marking. The lower end should now sweep diagonally DOWN AND RIGHT, tapering into the OUTSIDE contour of the head at the far right near the bottom of the smiling eye. Imagine a single smooth sloping boundary from the forehead down to the rightmost edge of the head. White fur below that line should continue unobstructed all the way to the right outline of the face. Erase the entire dangling black hook below the right eye level and fill that shape with plain white cheek. The tip of the black patch must touch the far RIGHT edge of the face and point outward. No inward bend at the end, no dangling curl, no comma, no return toward the mouth. Keep the upper part of the black marking, asymmetric, longer than the left one. Preserve the original external silhouette of the right cheek perfectly.
+
+Leave the remainder of the supplied logo identical. Same narrow part in the forehead, short black marking on the viewer's left, pink inner ears, blank white muzzle with NO nose, two arched closed smile eyes, W smile, white head shape, four white viewfinder corners and full bleed violet background gradient. Match the original precise flat graphic edges, size, composition and colors. No lettering or additions. Same opaque square full-resolution artwork.
+```
+
+## 去掉粉色鼻子的提示词
+
+使用内置 image_gen，以原始照片版图标为输入。
+
+```text
+Use case: precise-object-edit. Image 1 is the exact finished OreoShot app logo. Perform ONE tiny localized correction. Erase the salmon pink triangular nose only, located at x=50%, y=60% in the white gap between the smiling eyes and the black W shaped mouth. Seamlessly fill just that tiny triangle with the plain white of the surrounding face. The cat has NO visible nose at all. Leave the black W mouth exactly where it is with blank white space above it. No dots, marks, lines or shading in the cleared area.
+
+Keep everything else identical to the original, including both pink ear interiors, the white face silhouette, the asymmetric black forehead and right cheek patches, both matching black closed smiling eyes, the mouth, and the exact four rounded white viewfinder corners. Preserve all original proportions, positions, contours, stroke weights, colors, and the edge-to-edge violet background gradient. Keep the original opaque square 1:1 composition at full resolution with violet extending into every corner. No other changes, no text, no extra features.
+```
+
+## Oreo 照片版提示词
+
+使用内置 image_gen。第一张参考图是 Oreo 的正面照片，第二张是[原双笑眼版](https://github.com/akisaya/oreoshot/blob/v1.3.18/Resources/Oreo.png)。原始照片未收录到仓库。
+
+```text
+Use case: logo-brand. Create the final square, full-bleed master artwork for OreoShot, a native macOS screenshot app. One iconic graphic. Image 1 is the actual cat Oreo, the essential reference for head shape and markings. Image 2 is our existing icon for visual language, expression, brand violet and the placement of the four white screenshot corners. Redesign the mascot based on Image 1.
+
+Draw a front-facing, unmistakably Oreo cat HEAD ONLY as a refined, extremely simple vector-style mascot. Capture this particular cat’s broad, gently squashed dumpling face, plump white jowls, and two slightly splayed, upright softly pointed ears. Use big smooth shapes and precise, friendly curves. Distill the actual markings into TWO ink-charcoal shapes, separated at top center by a thin white parting which opens into a broad white inverted V down the forehead. On the viewer's LEFT, a SHORT dark cap at the base of the ear reaches toward the middle of the forehead, ends high, leaving the whole cheek PURE WHITE. On the viewer's RIGHT, a longer dark cap sweeps from the forehead along the ear base and hooks softly down the OUTER EDGE of that cheek to just BELOW the eye, like a little curved comma at the outer temple. This ASYMMETRY is key. Leave both eyes completely on clear white fur, never inside the dark patch. A hint of petal pink nested inside each ear, a tiny rounded triangular rose-pink nose and a simple short dark W smile directly underneath. Two joyful matching thick black closed smiling eyes, rounded upward arches ∩ ∩ as in Image 2. Wide-set, quiet, cute and confident. Keep it sparse and beautifully balanced.
+
+Centered head about 61 percent of canvas width. Frame the entire floating cat with exactly four perfectly matched white, rounded L strokes, with rounded ends and elbows, in the four outer corners, as in Image 2, with generous violet negative space separating them from the ears and face. The mark should read instantly at 32px. Background from luminous periwinkle violet at top to rich saturated blue-violet at bottom, a very subtle smooth transition. Clean hard-edged logo shapes, mostly flat inks, no outer stroke. Full bleed opaque 1:1 square at maximum resolution. Violet fills all four sharp canvas corners. The app will mask the corners itself. No outer tile, margins, borders, drop shadows, 3D, fur, texture, sketchiness, whiskers, cheek blush, sparkle, props, typography, lettering, or mockup.
+```
 
 ## 双笑眼版提示词
 

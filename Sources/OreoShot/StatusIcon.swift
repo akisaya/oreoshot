@@ -27,42 +27,47 @@ extension NSImage {
             }
             ctx.strokePath()
 
-            // Leave space between the ears and the brackets.
-            ctx.scaleBy(x: 0.65, y: 0.65)
-            ctx.translateBy(x: -10, y: -8.75)
-            ctx.setLineWidth(1.55)
+            // Use points relative to the center. Keep the ears clear of the frame.
+            ctx.setLineWidth(1)
+            for direction: CGFloat in [-1, 1] {
+                ctx.saveGState()
+                ctx.scaleBy(x: direction, y: 1)
+                ctx.move(to: .init(x: 0, y: -3.8))
+                ctx.addQuadCurve(to: .init(x: 2.1, y: -3.5), control: .init(x: 1, y: -3.8))
+                ctx.addCurve(to: .init(x: 4.95, y: -5.35),
+                             control1: .init(x: 3.3, y: -4.75), control2: .init(x: 4.35, y: -5.8))
+                ctx.addCurve(to: .init(x: 5.22, y: -0.9),
+                             control1: .init(x: 5.65, y: -4.8), control2: .init(x: 5.58, y: -2.45))
+                ctx.addCurve(to: .init(x: 0, y: 5.45),
+                             control1: .init(x: 7.65, y: 2.72), control2: .init(x: 4.25, y: 5.45))
+                ctx.strokePath()
 
-            // Head and ears.
-            let face = NSBezierPath()
-            face.move(to: NSPoint(x: 1.9, y: 7.7))
-            face.curve(to: NSPoint(x: 2.3, y: 1.9), controlPoint1: NSPoint(x: 1.6, y: 5.8), controlPoint2: NSPoint(x: 1.7, y: 3.6))
-            face.curve(to: NSPoint(x: 7.3, y: 4.1), controlPoint1: NSPoint(x: 2.7, y: 0.5), controlPoint2: NSPoint(x: 5.4, y: 2.5))
-            face.curve(to: NSPoint(x: 12.4, y: 3.9), controlPoint1: NSPoint(x: 9, y: 3.6), controlPoint2: NSPoint(x: 10.7, y: 3.5))
-            face.curve(to: NSPoint(x: 17.2, y: 1.4), controlPoint1: NSPoint(x: 14.1, y: 2.2), controlPoint2: NSPoint(x: 16.7, y: 0.2))
-            face.curve(to: NSPoint(x: 18, y: 7.2), controlPoint1: NSPoint(x: 18, y: 3.1), controlPoint2: NSPoint(x: 18.2, y: 5.3))
-            face.curve(to: NSPoint(x: 10, y: 16.7), controlPoint1: NSPoint(x: 21, y: 12.9), controlPoint2: NSPoint(x: 17.1, y: 16.7))
-            face.curve(to: NSPoint(x: 1.9, y: 7.7), controlPoint1: NSPoint(x: 3, y: 16.7), controlPoint2: NSPoint(x: -0.7, y: 13.6))
-            face.close()
-            face.lineWidth = 1.55
-            face.lineJoinStyle = .round
-            face.stroke()
+                ctx.move(to: .init(x: 1.25, y: 0.9))
+                ctx.addQuadCurve(to: .init(x: 3.25, y: 0.9), control: .init(x: 2.25, y: -0.65))
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
 
-            // Forehead patch.
-            ctx.move(to: CGPoint(x: 9, y: 3.5))
-            ctx.addCurve(to: CGPoint(x: 12.5, y: 5.7), control1: CGPoint(x: 8.6, y: 5.5), control2: CGPoint(x: 10.6, y: 7.3))
-            ctx.addQuadCurve(to: CGPoint(x: 11.9, y: 3.6), control: CGPoint(x: 13.2, y: 5))
+            // Oreo's parted forehead and longer patch on the viewer's right.
+            ctx.move(to: .init(x: -2.35, y: -3.76))
+            ctx.addLine(to: .init(x: -0.55, y: -3.8))
+            ctx.addCurve(to: .init(x: -4.35, y: -1.7),
+                         control1: .init(x: -1.35, y: -1.5), control2: .init(x: -2.55, y: -2.7))
+            ctx.addQuadCurve(to: .init(x: -2.35, y: -3.76), control: .init(x: -3.85, y: -2.85))
             ctx.fillPath()
 
-            // Matching curved eyes and smile.
-            for x: CGFloat in [6.35, 13.65] {
-                ctx.move(to: CGPoint(x: x - 1.65, y: 9.8))
-                ctx.addQuadCurve(to: CGPoint(x: x + 1.65, y: 9.8), control: CGPoint(x: x, y: 7.5))
-            }
-            ctx.strokePath()
-            ctx.setLineWidth(1.4)
-            ctx.move(to: CGPoint(x: 7.9, y: 12.4))
-            ctx.addQuadCurve(to: CGPoint(x: 10, y: 12.4), control: CGPoint(x: 8.95, y: 14))
-            ctx.addQuadCurve(to: CGPoint(x: 12.1, y: 12.4), control: CGPoint(x: 11.05, y: 14))
+            ctx.move(to: .init(x: 0.55, y: -3.8))
+            ctx.addCurve(to: .init(x: 5.95, y: 1.25),
+                         control1: .init(x: 1.48, y: -1.1), control2: .init(x: 4.05, y: -1.59))
+            ctx.addQuadCurve(to: .init(x: 5.18, y: -0.96), control: .init(x: 5.97, y: 0.24))
+            ctx.addQuadCurve(to: .init(x: 2.32, y: -3.72), control: .init(x: 4.35, y: -2.5))
+            ctx.fillPath()
+
+            // Keep the small W-shaped smile legible at 18 pt.
+            ctx.setLineWidth(0.9)
+            ctx.move(to: .init(x: -1.4, y: 2.72))
+            ctx.addQuadCurve(to: .init(x: 0, y: 2.72), control: .init(x: -0.7, y: 3.74))
+            ctx.addQuadCurve(to: .init(x: 1.4, y: 2.72), control: .init(x: 0.7, y: 3.74))
             ctx.strokePath()
             return true
         }
