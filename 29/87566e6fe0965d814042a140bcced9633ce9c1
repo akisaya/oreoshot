@@ -1,0 +1,26 @@
+Resources/Oreo.md
+  s_70b920bac13fd5::t_f38db92c6bc230 4,26-37
+  s_70b920bac13fd5::t_b236aeb1b413c6 3,6-15
+  s_70b920bac13fd5::t_92b6ac181fdfb4 5,16-25
+Sources/OreoShot/StatusIcon.swift
+  s_70b920bac13fd5::t_5699b8721187c2 30-43,45-49,51-52,54-56,59,63-65,67-70
+  s_70b920bac13fd5::t_92b6ac181fdfb4 66
+  s_70b920bac13fd5::t_c366c561592fdd 53
+  s_70b920bac13fd5::t_b236aeb1b413c6 60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "2987566e6fe0965d814042a140bcced9633ce9c1",
+  "prompts": {},
+  "sessions": {
+    "s_70b920bac13fd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfc3-a9c5-7163-b400-5bd997446569",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
