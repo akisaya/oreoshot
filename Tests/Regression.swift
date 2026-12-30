@@ -104,12 +104,13 @@ struct Regression {
         }
         print("PASS all eight drawing tools")
         testStartup(photo: photo)
+        try await testHistory(photo: photo)
         let studio = Studio()
         studio.example()
         let example = studio.current!
         testCrop(photo: photo)
         await testInlineCrop(photo: example.photo)
-        await testClipboard(photo: photo)
+        try await testClipboard(photo: photo)
         await testColorPicker()
         await testColorLoupe()
         await testSelection(photo: example.photo)
@@ -153,6 +154,101 @@ struct Regression {
         studio.show()
         precondition(presentations == 3 && studio.current === shot)
         print("PASS quiet startup, on-demand example and reopening the current image")
+    }
+
+    @MainActor
+    static func testHistory(photo: Photo) async throws {
+        let studio = Studio()
+        let placement = CGRect(x: 120, y: 500, width: 200, height: 120)
+        let crop = CGRect(x: 20, y: 10, width: 200, height: 110)
+        let mark = Mark(tool: .text, color: .black, width: 5, points: [CGPoint(x: 65, y: 45)], text: "记录")
+        weak var original: Photo?
+        weak var cropped: Photo?
+        weak var edited: Shot?
+        do {
+            let shot = Shot("history", photo: Photo(photo.pixels), placement: placement)
+            original = shot.original
+            edited = shot
+            studio.deliver(shot, to: .edit)
+            shot.put(mark)
+            precondition(shot.crop(to: crop, in: shot.photo))
+            cropped = shot.photo
+            precondition(shot.crop(to: CGRect(x: 10, y: 10, width: 90, height: 65), in: shot.photo))
+            shot.undo()
+            studio.parkEditor()
+        }
+        let entry = studio.recent[0]
+        precondition(entry.dimensions == "200 × 110 px")
+        precondition(entry.thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)!.width <= 160)
+        let descriptor = await entry.storage!.value!.fileDescriptor
+        var info = stat()
+        precondition(fstat(descriptor, &info) == 0 && info.st_nlink == 0 && info.st_size > 0)
+        precondition(fcntl(descriptor, F_GETFD) & FD_CLOEXEC != 0)
+        for _ in 0..<100 where studio.current != nil { await Task.yield() }
+        precondition(studio.current == nil && original == nil && cropped == nil && edited == nil)
+        studio.show()
+        await studio.loading?.value
+        do {
+            let shot = studio.current!
+            precondition(shot.id == entry.id && shot.cropRect == crop && shot.marks.first?.id == mark.id)
+            precondition(shot.placement == CGRect(x: 130, y: 560, width: 100, height: 55))
+            let pixels = NSBitmapImageRep(cgImage: shot.photo.pixels)
+            precondition(pixels.colorAt(x: 5, y: 29)!.usingColorSpace(.sRGB)!.redComponent < 0.1)
+            precondition(pixels.colorAt(x: 5, y: 30)!.usingColorSpace(.sRGB)!.redComponent > 0.9)
+            shot.redo()
+            precondition(shot.cropRect == CGRect(x: 30, y: 20, width: 90, height: 65))
+            precondition(shot.photo.size == CGSize(width: 90, height: 65))
+            shot.undo()
+            shot.undo()
+            precondition(shot.photo.size == photo.size && shot.marks.first?.start == mark.start)
+            shot.undo()
+            precondition(shot.marks.isEmpty)
+        }
+        studio.example()
+        precondition(entry.dimensions == photo.dimensions)
+        studio.switchTo(entry)
+        await studio.loading?.value
+        precondition(studio.current?.marks.isEmpty == true && studio.current?.canRedo == true)
+        studio.clearHistory()
+        precondition(studio.current?.title == "标注示例" && entry.storage == nil)
+        for _ in 0..<100 where fcntl(descriptor, F_GETFD) != -1 { await Task.yield() }
+        precondition(fcntl(descriptor, F_GETFD) == -1 && errno == EBADF)
+        print("PASS anonymous disk history, bitmap release, thumbnails, exact pixels, nested crops and editable undo/redo")
+
+        let second = Shot("second", photo: photo)
+        studio.remember(second)
+        let evicted = studio.recent[0]
+        for i in 0..<10 { studio.remember(Shot("item \(i)", photo: photo)) }
+        precondition(evicted.storage == nil && studio.recent.count == 10)
+        studio.switchTo(studio.recent[1])
+        let firstLoad = studio.loading
+        studio.switchTo(studio.recent[2])
+        await studio.loading?.value
+        await firstLoad?.value
+        precondition(studio.current?.id == studio.recent[2].id)
+        studio.switchTo(studio.recent[0])
+        let pending = studio.loading
+        studio.clearHistory()
+        await pending?.value
+        precondition(studio.recent.isEmpty && studio.current?.title == "标注示例")
+
+        studio.deliver(second, to: .edit)
+        studio.parkEditor()
+        studio.show()
+        _ = await studio.recent[0].storage?.value
+        try await Task.sleep(for: .milliseconds(10))
+        precondition(studio.current === second)
+        print("PASS history eviction, switching during reads, clear during load and immediate editor reopen")
+
+        let broken = studio.recent[0]
+        let file = await broken.storage!.value!
+        try file.truncate(atOffset: 0)
+        studio.example()
+        let previous = studio.current
+        studio.switchTo(broken)
+        await studio.loading?.value
+        precondition(studio.current === previous && studio.recent.isEmpty && broken.storage == nil)
+        print("PASS unreadable history removes only the failed entry and preserves the open image")
     }
 
     @MainActor
@@ -307,7 +403,7 @@ struct Regression {
     }
 
     @MainActor
-    static func testClipboard(photo: Photo) async {
+    static func testClipboard(photo: Photo) async throws {
         let board = NSPasteboard(name: .init(UUID().uuidString))
         defer { board.releaseGlobally() }
         let studio = Studio(imagePasteboard: board)
@@ -331,6 +427,19 @@ struct Regression {
         }
         precondition(NSImage(pasteboard: board) != nil)
         print("PASS immediate PNG and TIFF reads preserve clipboard pixels, orientation and markup")
+
+        studio.deliver(Shot("unmarked", photo: photo), to: .copy)
+        let entry = studio.recent[0]
+        let copied = board.data(forType: .png)!
+        let file = await entry.storage!.value!
+        try file.seek(toOffset: 0)
+        let cached = try file.readToEnd()
+        precondition(cached == copied)
+        for _ in 0..<100 where studio.current != nil { await Task.yield() }
+        precondition(studio.current == nil)
+        studio.clearHistory()
+        precondition(board.data(forType: .png) == copied)
+        print("PASS direct copy and temporary history share identical PNG output, independent clipboard after clear")
 
         let crop = photo.pixels.cropping(to: CGRect(x: 10, y: 12, width: 125, height: 80))!
         studio.copy(photo.pixels)

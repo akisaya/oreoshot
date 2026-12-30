@@ -154,6 +154,7 @@ private struct LibraryActions: View {
         HStack(spacing: 3) {
             IconButton(icon: "folder", label: "打开图片 (⌘O)") { studio.openImage() }
             IconButton(icon: "clock.arrow.circlepath", label: "最近图片", selected: studio.popover == .history) {
+                studio.syncCurrentHistory()
                 studio.popover = .history
             }.popover(isPresented: studio.showing(.history)) { RecentList(studio: studio) }
             Divider().frame(height: 15).padding(.horizontal, 6)
@@ -346,8 +347,12 @@ struct Workspace: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                     EditorControls(shot: shot, studio: studio, editor: studio.editor)
                 }
-            } else {
+            } else if studio.loading == nil {
                 CommandButton(icon: "folder", title: "打开图片", outlined: true) { studio.openImage() }
+            }
+            if studio.loading != nil {
+                ProgressView().controlSize(.small).padding(12).background(.regularMaterial, in: Circle())
+                    .accessibilityLabel("正在读取最近图片")
             }
             if let text = studio.toast {
                 VStack {
@@ -392,20 +397,20 @@ private struct RecentList: View {
                         ForEach(studio.recent) { entry in
                             Button { studio.switchTo(entry) } label: {
                                 HStack(spacing: 10) {
-                                    Image(nsImage: entry.photo.image).resizable().scaledToFill()
+                                    Image(nsImage: entry.thumbnail).resizable().scaledToFill()
                                         .frame(width: 65, height: 41).clipShape(RoundedRectangle(cornerRadius: 5))
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(entry.title).lineLimit(1)
-                                        Text(entry.photo.dimensions).font(.caption).foregroundStyle(.secondary)
+                                        Text(entry.dimensions).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    if studio.current === entry { Image(systemName: "checkmark") }
+                                    if studio.current?.id == entry.id { Image(systemName: "checkmark") }
                                 }.padding(6)
-                            }.buttonStyle(ActionStyle(selected: studio.current === entry))
+                            }.buttonStyle(ActionStyle(selected: studio.current?.id == entry.id))
                         }
                     }
                 }.frame(height: min(300, CGFloat(studio.recent.count) * 57))
-                Text("仅在内存中保留，退出时清空").font(.caption).foregroundStyle(.secondary)
+                Text("临时缓存在本机，退出时清空").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             Button("打开标注示例") { studio.example() }

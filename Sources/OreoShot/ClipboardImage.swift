@@ -1,6 +1,4 @@
 import AppKit
-import ImageIO
-import UniformTypeIdentifiers
 
 /// Register an immutable image immediately. Only a reader asking for TIFF pays
 /// for that representation. PNG is prepared off the UI thread for other apps.
@@ -9,10 +7,13 @@ final class ClipboardImage: NSObject, NSPasteboardItemDataProvider, @unchecked S
     private let image: CGImage
     // CGImage is immutable. Only the serial encoder touches the cache, including
     // when the pasteboard requests an image before the background job finishes.
-    private var png: Data?
+    private var png: PNGEncoding?
     @MainActor private var generation: Int?
 
-    init(_ image: CGImage) { self.image = image }
+    init(_ encoding: PNGEncoding) {
+        image = encoding.pixels
+        png = encoding
+    }
 
     @MainActor
     func write(to board: NSPasteboard) -> Bool {
@@ -50,25 +51,14 @@ final class ClipboardImage: NSObject, NSPasteboardItemDataProvider, @unchecked S
         let data: Data?
         switch type {
         case .png: data = Self.queue.sync { preparePNG() }
-        case .tiff: data = encode(.tiff)
+        case .tiff: data = image.encoded(as: .tiff)
         default: return
         }
         if let data { item.setData(data, forType: type) }
     }
 
     private func preparePNG() -> Data? {
-        if png == nil { png = encode(.png) }
-        return png
-    }
-
-    private func encode(_ type: UTType) -> Data? {
-        autoreleasepool {
-            let buffer = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(buffer, type.identifier as CFString, 1, nil)
-            else { return nil }
-            CGImageDestinationAddImage(destination, image, nil)
-            guard CGImageDestinationFinalize(destination) else { return nil }
-            return Data(referencing: buffer)
-        }
+        if let png { return png.data() }
+        return image.encoded(as: .png)
     }
 }

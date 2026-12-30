@@ -26,7 +26,9 @@ final class Studio: ObservableObject {
     weak var window: NSWindow?
     weak var settingsPanel: SettingsPanel?
     @Published var current: Shot?
-    @Published private(set) var recent: [Shot] = []
+    @Published private(set) var recent: [RecentImage] = []
+    @Published private(set) var loading: Task<Void, Never>?
+    private var parkedID: UUID?
     @Published private(set) var pins: [PinWindow] = []
     @Published private(set) var pinsHidden = false
     @Published private(set) var busy = false { didSet { refreshPinEscape() } }
@@ -205,7 +207,13 @@ final class Studio: ObservableObject {
     }
 
     func show() {
-        if current == nil { example() }
+        if current == nil, loading == nil {
+            if let entry = recent.first(where: { $0.id == parkedID }) {
+                switchTo(entry)
+            } else { example() }
+        } else if current != nil {
+            parkedID = nil
+        }
         presentEditor?()
     }
 
@@ -236,29 +244,94 @@ final class Studio: ObservableObject {
         }
     }
 
-    func switchTo(_ shot: Shot) {
+    func syncCurrentHistory() {
+        guard let current else { return }
+        recent.first { $0.id == current.id }?.update(from: current)
+    }
+
+    private func cancelLoad() {
+        loading?.cancel()
+        loading = nil
+    }
+
+    private func finishEditing() {
+        cancelLoad()
         editor.cancelCrop()
         editor.canvas?.commitText()
         popover = nil
         current?.selected = nil
+        syncCurrentHistory()
+    }
+
+    func switchTo(_ shot: Shot) {
+        finishEditing()
+        if shot.id != parkedID { editor.setZoom(1) }
+        parkedID = nil
         current = shot
-        editor.setZoom(1)
         toast = nil
     }
 
+    func switchTo(_ entry: RecentImage) {
+        popover = nil
+        cancelLoad()
+        guard entry.id != current?.id else { return }
+        loading = Task { [weak self] in
+            let shot = await entry.load()
+            guard !Task.isCancelled, let self else { return }
+            self.loading = nil
+            guard self.recent.contains(where: { $0 === entry }) else { return }
+            if let shot { self.switchTo(shot) }
+            else { self.removeFailedEntry(entry, message: "无法读取这张最近图片") }
+        }
+    }
+
+    // Keep the last image available for reopening without keeping a hidden
+    // editor's full-sized bitmap. Don't drop unsaved work if the write fails.
+    func parkEditor() {
+        finishEditing()
+        guard let entry = recent.first(where: { $0.id == current?.id }) else { return }
+        parkedID = entry.id
+        Task { [weak self] in
+            guard await entry.storage?.value != nil, let self, self.parkedID == entry.id,
+                  self.current?.id == entry.id else { return }
+            self.current = nil
+        }
+    }
+
     func remember(_ shot: Shot) {
-        recent.removeAll { $0 === shot }
-        recent.insert(shot, at: 0)
-        // Large screenshots can be tens of MB. Keep the history bounded by both count and pixel size.
-        var bytes = 0
-        recent = Array(recent.prefix(10).prefix { entry in
-            bytes += entry.original.pixels.bytesPerRow * entry.original.pixels.height
-            return bytes <= 320 * 1024 * 1024 || entry === shot
-        })
+        let entry = RecentImage(shot)
+        // Preserve the existing count and uncompressed pixel budget, even
+        // while the newest images are still being written.
+        var kept = [entry]
+        var bytes = entry.originalBytes
+        for previous in recent {
+            if previous.id == shot.id {
+                previous.discard()
+                continue
+            }
+            bytes += previous.originalBytes
+            if kept.count < 10 && bytes <= 320 * 1024 * 1024 { kept.append(previous) }
+            else { previous.discard() }
+        }
+        recent = kept
+        Task { [weak self, weak entry] in
+            guard await entry?.storage?.value == nil, let entry else { return }
+            self?.removeFailedEntry(entry, message: "无法临时缓存这张图片")
+        }
+    }
+
+    private func removeFailedEntry(_ entry: RecentImage, message: String) {
+        guard let index = recent.firstIndex(where: { $0 === entry }) else { return }
+        recent.remove(at: index).discard()
+        if parkedID == entry.id { parkedID = nil }
+        notify(message)
     }
 
     func clearHistory() {
-        let clearCurrent = recent.contains { $0 === current }
+        let clearCurrent = recent.contains { $0.id == current?.id }
+        cancelLoad()
+        parkedID = nil
+        recent.forEach { $0.discard() }
         recent.removeAll()
         popover = nil
         if clearCurrent { example() }
@@ -376,7 +449,10 @@ final class Studio: ObservableObject {
         remember(shot)
         switchTo(shot)
         if destination == .edit { show() }
-        else { output(destination) }
+        else {
+            output(destination)
+            if destination != .pin && window?.isVisible != true { parkEditor() }
+        }
     }
 
     static func load(_ url: URL) -> Photo? {
@@ -435,13 +511,15 @@ final class Studio: ObservableObject {
         case .pin:
             addPin(shot, pixels: image)
             window?.orderOut(nil)
+            parkEditor()
         case .copy: copy(image)
         case .save: save(image)
         }
     }
 
     func copy(_ image: CGImage) {
-        let provider = ClipboardImage(image)
+        let pending = recent.lazy.compactMap(\.pendingPNG).first { $0.pixels === image }
+        let provider = ClipboardImage(pending ?? PNGEncoding(image))
         guard provider.write(to: imagePasteboard) else { notify("无法写入剪贴板"); return }
         clipboardImage = provider
         notify("已复制到剪贴板")

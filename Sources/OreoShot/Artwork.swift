@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 extension NSColor {
     convenience init(rgb: Int) {
@@ -165,6 +167,36 @@ struct Mark: Identifiable {
     }
 }
 
+// Copying an unmodified capture and caching its original can use the same
+// PNG. Only the in-flight consumers own this work and its encoded buffer.
+final class PNGEncoding: @unchecked Sendable {
+    let pixels: CGImage
+    private let lock = NSLock()
+    private var encoded: Data?
+
+    init(_ pixels: CGImage) { self.pixels = pixels }
+
+    func data() -> Data? {
+        lock.withLock {
+            if encoded == nil { encoded = pixels.encoded(as: .png) }
+            return encoded
+        }
+    }
+}
+
+extension CGImage {
+    func encoded(as type: UTType) -> Data? {
+        autoreleasepool {
+            let buffer = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(buffer, type.identifier as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImage(destination, self, nil)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return Data(referencing: buffer)
+        }
+    }
+}
+
 // All mark coordinates, preview and output use the original image's top-left pixel as the origin.
 final class Photo {
     let pixels: CGImage
@@ -210,16 +242,24 @@ final class Photo {
 }
 
 class Markup: ObservableObject {
-    // Keep the image and editable layers in the same undo step. CGImage crops
-    // share their source storage, and ordinary strokes only copy the marks.
-    private struct Revision {
+    // A cropped CGImage retains its source buffer. Undo steps and recent
+    // images therefore keep absolute crop rectangles, never cropped pixels.
+    fileprivate struct Revision {
         var marks: [Mark]
-        var crop: (rect: CGRect, photo: Photo)?
+        var crop: CGRect?
     }
+    struct Snapshot {
+        fileprivate let revision: Revision
+        fileprivate let past: [Revision]
+        fileprivate let future: [Revision]
+    }
+    var snapshot: Snapshot { Snapshot(revision: revision, past: past, future: future) }
+
     @Published private var revision: Revision
     var marks: [Mark] { revision.marks }
-    var cropRect: CGRect? { revision.crop?.rect }
-    var croppedPhoto: Photo? { revision.crop?.photo }
+    var cropRect: CGRect? { revision.crop }
+    private var cropSource: Photo?
+    private(set) var croppedPhoto: Photo?
     @Published var selected: UUID?
     private var past = [Revision]()
     private var future = [Revision]()
@@ -233,6 +273,16 @@ class Markup: ObservableObject {
         revision = markup.revision
         past = markup.past
         future = markup.future
+        cropSource = markup.cropSource
+        croppedPhoto = markup.croppedPhoto
+    }
+
+    init(restoring snapshot: Snapshot, original: Photo) {
+        revision = snapshot.revision
+        past = snapshot.past
+        future = snapshot.future
+        cropSource = original
+        croppedPhoto = revision.crop.flatMap { original.pixels.cropping(to: $0) }.map(Photo.init)
     }
 
     func commit(_ updated: [Mark]) {
@@ -259,7 +309,9 @@ class Markup: ObservableObject {
             return mark.translated(dx: -rect.minX, dy: -rect.minY)
         }
         selected = nil
-        commit(Revision(marks: remaining, crop: (absolute, Photo(pixels))))
+        if cropSource == nil { cropSource = photo }
+        croppedPhoto = Photo(pixels)
+        commit(Revision(marks: remaining, crop: absolute))
         return true
     }
 
@@ -282,23 +334,29 @@ class Markup: ObservableObject {
     func undo() {
         guard let previous = past.popLast() else { return }
         future.append(revision)
-        revision = previous
-        selected = nil
+        restore(previous)
     }
 
     func redo() {
         guard let next = future.popLast() else { return }
         past.append(revision)
-        revision = next
+        restore(next)
+    }
+
+    private func restore(_ step: Revision) {
+        if step.crop != cropRect {
+            croppedPhoto = step.crop.flatMap { cropSource?.pixels.cropping(to: $0) }.map(Photo.init)
+        }
+        revision = step
         selected = nil
     }
 }
 
 final class Shot: Markup, Identifiable {
-    let id = UUID()
+    let id: UUID
     let title: String
     let original: Photo
-    private let originalPlacement: CGRect?
+    let originalPlacement: CGRect?
     var photo: Photo { croppedPhoto ?? original }
     var placement: CGRect? {
         guard let box = originalPlacement, let cropRect else { return originalPlacement }
@@ -309,6 +367,7 @@ final class Shot: Markup, Identifiable {
     }
 
     init(_ title: String, photo: Photo, marks: [Mark] = [], placement: CGRect? = nil) {
+        id = UUID()
         self.title = title
         original = photo
         originalPlacement = placement
@@ -316,10 +375,19 @@ final class Shot: Markup, Identifiable {
     }
 
     init(_ title: String, photo: Photo, edits: Markup, placement: CGRect) {
+        id = UUID()
         self.title = title
         original = photo
         originalPlacement = placement
         super.init(copying: edits)
+    }
+
+    init(id: UUID, title: String, original: Photo, placement: CGRect?, snapshot: Snapshot) {
+        self.id = id
+        self.title = title
+        self.original = original
+        originalPlacement = placement
+        super.init(restoring: snapshot, original: original)
     }
 
     func duplicate() -> Shot { Shot(title, photo: photo, marks: marks, placement: placement) }

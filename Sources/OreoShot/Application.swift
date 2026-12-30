@@ -4,7 +4,7 @@ import Combine
 
 @main
 @MainActor
-final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let studio = Studio()
     private lazy var editorWindow = makeEditorWindow()
     private lazy var editorToolbar = EditorToolbar(studio: studio)
@@ -33,6 +33,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         installMenus()
     }
 
+    func windowWillClose(_ notification: Notification) {
+        studio.parkEditor()
+    }
+
     private func makeEditorWindow() -> NSWindow {
         let area = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let size = CGSize(width: min(1050, area.width - 48), height: min(772, area.height - 42))
@@ -40,6 +44,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "OreoShot"
+        window.delegate = self
         editorToolbar.install(on: window)
         window.isRestorable = false
         window.isReleasedWhenClosed = false
