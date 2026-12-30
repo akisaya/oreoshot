@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
