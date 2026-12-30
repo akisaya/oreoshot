@@ -146,6 +146,7 @@ struct Regression {
         var presentations = 0
         studio.start { presentations += 1 }
         precondition(presentations == 0 && studio.window == nil && studio.current == nil && studio.editor.canvas == nil)
+        precondition(studio.settingsPanel == nil)
         studio.show()
         precondition(presentations == 1 && studio.current?.title == "标注示例")
         let shot = Shot("已打开图片", photo: photo)
@@ -154,6 +155,19 @@ struct Regression {
         studio.show()
         precondition(presentations == 3 && studio.current === shot)
         print("PASS quiet startup, on-demand example and reopening the current image")
+
+        studio.example()
+        let exampleID = studio.current!.id
+        weak var original: Photo?
+        original = studio.current?.original
+        studio.current?.commit([])
+        studio.parkEditor()
+        precondition(original == nil && studio.current == nil)
+        studio.show()
+        precondition(studio.current?.id == exampleID && studio.current?.marks.isEmpty == true)
+        studio.current?.undo()
+        precondition(studio.current?.marks.count == 3 && studio.recent.count == 1)
+        print("PASS closing the example releases its bitmap and preserves edits and undo on reopen")
     }
 
     @MainActor
@@ -456,6 +470,26 @@ struct Regression {
         precondition(board.changeCount == count && board.string(forType: .string) == "other copy")
         precondition(board.data(forType: .png) == nil)
         print("PASS quick quit, consecutive copies and preserving another application's later clipboard change")
+
+        // Leave both promises unread until the encoder has given up its pixels.
+        weak var pending: PNGEncoding?
+        let provider = autoreleasepool { () -> ClipboardImage in
+            let encoding = PNGEncoding(photo.render([mark])!)
+            pending = encoding
+            return ClipboardImage(encoding)
+        }
+        precondition(provider.write(to: board))
+        for _ in 0..<200 where pending != nil { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(pending == nil)
+        for type in [NSPasteboard.PasteboardType.tiff, .png] {
+            let rep = read(type)
+            precondition(rep.pixelsWide == 400 && rep.pixelsHigh == 240)
+            var pixel = [Int](repeating: 0, count: rep.samplesPerPixel)
+            rep.getPixel(&pixel, atX: 90, y: 80)
+            precondition(Array(pixel.prefix(3)) == [255, 76, 80])
+        }
+        precondition(NSImage(pasteboard: board) != nil)
+        print("PASS clipboard releases its original before delayed TIFF and PNG reads, retaining annotations")
     }
 
     @MainActor
@@ -957,21 +991,19 @@ struct Regression {
         }
         let item = LoginItem()
         let studio = Studio(loginItem: item)
-        let panel = SettingsPanel(studio: studio)
-        studio.settingsPanel = panel
-        defer { panel.close() }
+        defer { studio.settingsPanel?.close() }
         studio.showSettings()
         precondition(studio.loginStatus == .notRegistered && item.changes.isEmpty)
         try studio.setLaunchAtLogin(true)
         try studio.setLaunchAtLogin(true)
         precondition(studio.loginStatus == .enabled && item.changes == [true])
-        panel.close()
+        studio.settingsPanel?.close()
         item.status = .requiresApproval
         studio.showSettings()
         precondition(studio.loginStatus == .requiresApproval)
         try studio.setLaunchAtLogin(true)
         precondition(item.changes == [true])
-        panel.close()
+        studio.settingsPanel?.close()
         item.status = .enabled
         studio.showSettings()
         precondition(studio.loginStatus == .enabled)
@@ -996,11 +1028,11 @@ struct Regression {
         editor.isReleasedWhenClosed = false
         editor.animationBehavior = .none
         studio.window = editor
-        let panel = SettingsPanel(studio: studio)
-        studio.settingsPanel = panel
-        defer { panel.close(); editor.close() }
+        precondition(studio.settingsPanel == nil)
+        defer { studio.settingsPanel?.close(); editor.close() }
         let originalFrame = editor.frame
         studio.showSettings()
+        let panel = studio.settingsPanel!
         precondition(panel.isVisible && panel.isKeyWindow && !editor.isVisible)
         precondition(panel.styleMask.contains(.nonactivatingPanel) && panel.collectionBehavior.contains(.moveToActiveSpace))
         let number = panel.windowNumber
@@ -1017,19 +1049,21 @@ struct Regression {
         precondition(studio.editingShortcut == nil && panel.isVisible)
         escape()
         precondition(!panel.isVisible && !editor.isVisible && editor.frame == originalFrame)
+        precondition(studio.settingsPanel == nil)
 
         editor.orderBack(nil)
         studio.showSettings()
-        precondition(panel.isKeyWindow && editor.isVisible && !editor.isKeyWindow && editor.frame == originalFrame)
+        let reopened = studio.settingsPanel!
+        precondition(reopened !== panel && reopened.isKeyWindow && editor.isVisible && !editor.isKeyWindow && editor.frame == originalFrame)
         studio.editShortcut(.capture)
-        panel.close()
-        precondition(studio.editingShortcut == nil && editor.isVisible)
+        reopened.close()
+        precondition(studio.settingsPanel == nil && studio.editingShortcut == nil && editor.isVisible)
 
         NSApp.hide(nil)
         precondition(NSApp.isHidden && !editor.isVisible)
         studio.showSettings()
-        precondition(panel.isVisible && NSApp.isHidden && !editor.isVisible)
-        panel.close()
+        precondition(studio.settingsPanel?.isVisible == true && NSApp.isHidden && !editor.isVisible)
+        studio.settingsPanel?.close()
         NSApp.unhideWithoutActivation()
         precondition(editor.isVisible)
         print("PASS independent settings, closed and hidden editor, panel reuse, shortcut cancellation and Escape")
@@ -1175,12 +1209,10 @@ struct Regression {
         studio.dismissHoveredPin(at: point)
         precondition(studio.pins.count == 2)
         studio.popover = nil
-        let settings = SettingsPanel(studio: studio)
-        studio.settingsPanel = settings
         studio.showSettings()
         studio.dismissHoveredPin(at: point)
         precondition(studio.pins.count == 2)
-        settings.close()
+        studio.settingsPanel?.close()
         studio.dismissHoveredPin(at: point)
         precondition(studio.pins.count == 1 && studio.pins[0] === lower && !upper.isVisible)
         studio.togglePins()

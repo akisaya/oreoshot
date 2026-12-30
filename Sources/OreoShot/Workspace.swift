@@ -499,6 +499,11 @@ final class SettingsPanel: NSPanel {
         studio.refreshPinEscape()
     }
 
+    override func close() {
+        super.close()
+        if studio.settingsPanel === self { studio.settingsPanel = nil }
+    }
+
     override func cancelOperation(_ sender: Any?) { close() }
 }
 

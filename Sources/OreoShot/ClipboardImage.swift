@@ -1,18 +1,22 @@
 import AppKit
+import ImageIO
 
 /// Register an immutable image immediately. Only a reader asking for TIFF pays
 /// for that representation. PNG is prepared off the UI thread for other apps.
 final class ClipboardImage: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
     private static let queue = DispatchQueue(label: "studio.oreoshot.clipboard", qos: .userInitiated)
-    private let image: CGImage
-    // CGImage is immutable. Only the serial encoder touches the cache, including
-    // when the pasteboard requests an image before the background job finishes.
-    private var png: PNGEncoding?
+    // The pasteboard can retain its provider until the next copy. Once the
+    // PNG is ready, even a deferred TIFF request needs no persistent bitmap.
+    private enum Source {
+        case original(PNGEncoding)
+        case png(Data)
+    }
+    private let lock = NSLock()
+    private var source: Source
     @MainActor private var generation: Int?
 
     init(_ encoding: PNGEncoding) {
-        image = encoding.pixels
-        png = encoding
+        source = .original(encoding)
     }
 
     @MainActor
@@ -25,10 +29,7 @@ final class ClipboardImage: NSObject, NSPasteboardItemDataProvider, @unchecked S
         let publish: @MainActor @Sendable (Data) -> Void = { [weak self] data in
             // Don't replace a later copy (including one made in another app).
             guard let self, board.changeCount == self.generation else { return }
-            if board.setData(data, forType: .png) {
-                self.generation = nil
-                Self.queue.async { [weak self] in self?.png = nil }
-            }
+            if board.setData(data, forType: .png) { self.generation = nil }
         }
         Self.queue.async { [weak self] in
             guard let self, let data = self.preparePNG() else { return }
@@ -50,15 +51,28 @@ final class ClipboardImage: NSObject, NSPasteboardItemDataProvider, @unchecked S
                     provideDataForType type: NSPasteboard.PasteboardType) {
         let data: Data?
         switch type {
-        case .png: data = Self.queue.sync { preparePNG() }
-        case .tiff: data = image.encoded(as: .tiff)
+        case .png: data = preparePNG()
+        case .tiff:
+            switch lock.withLock({ source }) {
+            case .original(let encoding):
+                data = encoding.pixels.encoded(as: .tiff)
+            case .png(let png):
+                guard let decoder = CGImageSourceCreateWithData(png as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(decoder, 0, nil) else { return }
+                data = image.encoded(as: .tiff)
+            }
         default: return
         }
         if let data { item.setData(data, forType: type) }
     }
 
     private func preparePNG() -> Data? {
-        if let png { return png.data() }
-        return image.encoded(as: .png)
+        switch lock.withLock({ source }) {
+        case .png(let data): return data
+        case .original(let encoding):
+            guard let data = encoding.data() else { return nil }
+            lock.withLock { source = .png(data) }
+            return data
+        }
     }
 }

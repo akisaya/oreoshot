@@ -6,9 +6,10 @@ import Combine
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let studio = Studio()
+    // Recreating NSToolbar on each open can leave AppKit display links behind.
+    // Keep one window and toolbar, with a workspace only while the editor is open.
     private lazy var editorWindow = makeEditorWindow()
     private lazy var editorToolbar = EditorToolbar(studio: studio)
-    private lazy var settingsPanel = SettingsPanel(studio: studio)
     private var status: NSStatusItem!
     private var monitor: Any?
     private var statusObserver: AnyCancellable?
@@ -24,17 +25,31 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        studio.settingsPanel = settingsPanel
-        studio.start { [weak self] in
-            guard let self else { return }
-            self.editorWindow.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        studio.start { [weak self] in self?.presentEditor() }
         installMenus()
     }
 
+    private func presentEditor() {
+        let window = editorWindow
+        if studio.window == nil {
+            let hosting = NSHostingView(rootView: Workspace(studio: studio))
+            hosting.sizingOptions = []
+            window.contentView = hosting
+            studio.window = window
+            installEditorMonitor(on: window)
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === studio.window else { return }
         studio.parkEditor()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        studio.editor.canvas = nil
+        studio.window = nil
+        window.contentView = nil
     }
 
     private func makeEditorWindow() -> NSWindow {
@@ -51,13 +66,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isMovableByWindowBackground = true
         window.minSize = NSSize(width: 828, height: 516)
         window.collectionBehavior.insert(.moveToActiveSpace)
-        studio.window = window
-        let hosting = NSHostingView(rootView: Workspace(studio: studio))
-        hosting.sizingOptions = []
-        window.contentView = hosting
         window.setContentSize(size)
         window.center()
         window.setFrameAutosaveName("OreoShotWorkspace")
+        return window
+    }
+
+    private func installEditorMonitor(on window: NSWindow) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
             guard let self, let window, event.window === window, !self.studio.busy, self.studio.popover == nil,
                   !(window.firstResponder is NSTextView),
@@ -80,7 +95,6 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return nil
         }
-        return window
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -207,7 +221,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if studio.busy { return menuItem.action == #selector(stopRecording) }
-        if settingsPanel.isKeyWindow {
+        if studio.settingsPanel?.isKeyWindow == true {
             switch menuItem.action {
             case #selector(save), #selector(pin), #selector(copy(_:)), #selector(paste(_:)),
                  #selector(undoEdit), #selector(redoEdit), #selector(clear),

@@ -24,11 +24,13 @@ final class Studio: ObservableObject {
     private weak var clipboardImage: ClipboardImage?
     private var presentEditor: (() -> Void)?
     weak var window: NSWindow?
-    weak var settingsPanel: SettingsPanel?
+    var settingsPanel: SettingsPanel?
     @Published var current: Shot?
     @Published private(set) var recent: [RecentImage] = []
     @Published private(set) var loading: Task<Void, Never>?
     private var parkedID: UUID?
+    private var exampleID: UUID?
+    private var parkedExample: Markup.Snapshot?
     @Published private(set) var pins: [PinWindow] = []
     @Published private(set) var pinsHidden = false
     @Published private(set) var busy = false { didSet { refreshPinEscape() } }
@@ -198,12 +200,17 @@ final class Studio: ObservableObject {
     func example() {
         let path = Bundle.main.url(forResource: "Fuji", withExtension: "png") ?? URL(fileURLWithPath: "Resources/Fuji.png")
         guard let photo = Self.load(path) else { return }
+        if let id = exampleID, let snapshot = parkedExample {
+            switchTo(Shot(id: id, title: "标注示例", original: photo, placement: nil, snapshot: snapshot))
+            return
+        }
         let marks = [
             Mark(tool: .arrow, color: .white, width: 7, points: [CGPoint(x: 1194, y: 145), CGPoint(x: 1003, y: 227)]),
             Mark(tool: .text, color: .white, width: 7.7, points: [CGPoint(x: 1214, y: 88)], text: "富士山"),
             Mark(tool: .ellipse, color: .white, width: 6, points: [CGPoint(x: 1065, y: 562), CGPoint(x: 1400, y: 748)])
         ]
         switchTo(Shot("标注示例", photo: photo, marks: marks))
+        exampleID = current?.id
     }
 
     func show() {
@@ -220,7 +227,9 @@ final class Studio: ObservableObject {
     func showSettings() {
         guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
         popover = nil
-        settingsPanel?.present()
+        let panel = settingsPanel ?? SettingsPanel(studio: self)
+        settingsPanel = panel
+        panel.present()
     }
 
     func notify(_ text: String) {
@@ -267,6 +276,7 @@ final class Studio: ObservableObject {
         finishEditing()
         if shot.id != parkedID { editor.setZoom(1) }
         parkedID = nil
+        parkedExample = nil
         current = shot
         toast = nil
     }
@@ -289,6 +299,13 @@ final class Studio: ObservableObject {
     // editor's full-sized bitmap. Don't drop unsaved work if the write fails.
     func parkEditor() {
         finishEditing()
+        // The example already has an on-disk original in the app bundle.
+        if let current, current.id == exampleID {
+            parkedID = current.id
+            parkedExample = current.snapshot
+            self.current = nil
+            return
+        }
         guard let entry = recent.first(where: { $0.id == current?.id }) else { return }
         parkedID = entry.id
         Task { [weak self] in
@@ -296,6 +313,13 @@ final class Studio: ObservableObject {
                   self.current?.id == entry.id else { return }
             self.current = nil
         }
+    }
+
+    // A successful capture or pin can leave the editor ordered out. Close
+    // it through the same delegate path as the title bar's close button.
+    private func closeEditor() {
+        if let window { window.close() }
+        else { parkEditor() }
     }
 
     func remember(_ shot: Shot) {
@@ -357,7 +381,9 @@ final class Studio: ObservableObject {
         editor.canvas?.commitText()
         busy = true
         let restore = window?.isVisible == true && window?.isMiniaturized == false
-        Task { [self] in
+        // A successful capture can close the editor and clear self.window.
+        // Restore the animation on the same window before it is reused.
+        Task { [self, window] in
             let previousAnimation = window?.animationBehavior
             window?.animationBehavior = .none
             if restore { window?.orderOut(nil) }
@@ -451,7 +477,7 @@ final class Studio: ObservableObject {
         if destination == .edit { show() }
         else {
             output(destination)
-            if destination != .pin && window?.isVisible != true { parkEditor() }
+            if destination != .pin && window?.isVisible != true { closeEditor() }
         }
     }
 
@@ -510,8 +536,7 @@ final class Studio: ObservableObject {
         case .edit: show()
         case .pin:
             addPin(shot, pixels: image)
-            window?.orderOut(nil)
-            parkEditor()
+            closeEditor()
         case .copy: copy(image)
         case .save: save(image)
         }
