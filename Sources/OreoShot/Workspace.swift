@@ -213,7 +213,7 @@ private struct CaptureActions: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            TitlebarButton(icon: "video", label: "录屏 · 默认 GIF，可选 MP4") { studio.capture(record: true) }
+            TitlebarButton(icon: "video", label: "录屏 · 默认 GIF，可选 MP4") { studio.capture(.record) }
             HStack(spacing: 0) {
                 Button { studio.capture() } label: {
                     Image(systemName: "viewfinder").resizable().scaledToFit().fontWeight(.semibold)
@@ -232,7 +232,8 @@ private struct CaptureActions: View {
                 .popover(isPresented: $captureMenu, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 2) {
                         CommandButton(icon: "viewfinder", title: "区域截图") { captureMenu = false; studio.capture() }
-                        CommandButton(icon: "display", title: "全屏截图") { captureMenu = false; studio.capture(full: true) }
+                        CommandButton(icon: "arrow.down.square", title: "长截图") { captureMenu = false; studio.capture(.scroll) }
+                        CommandButton(icon: "display", title: "全屏截图") { captureMenu = false; studio.capture(.full) }
                     }.padding(7)
                 }
             }
@@ -570,13 +571,13 @@ final class SettingsPanel: NSPanel {
     override func becomeKey() {
         super.becomeKey()
         studio.refreshLoginStatus()
-        studio.refreshPinEscape()
+        studio.refreshEscape()
     }
 
     override func resignKey() {
         super.resignKey()
         studio.cancelShortcut()
-        studio.refreshPinEscape()
+        studio.refreshEscape()
     }
 
     override func close() {
@@ -654,7 +655,7 @@ private struct Preferences: View {
                 }
             }
             Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
-            Text("单击选择窗口，拖动框选。录屏包含鼠标指针，不录声音。可从菜单栏停止录制。")
+            Text("单击选择窗口，拖动框选。长截图隐藏鼠标指针。录屏包含鼠标指针，不录声音。可从菜单栏停止录制。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {

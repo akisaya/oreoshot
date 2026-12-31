@@ -147,20 +147,7 @@ final class ScreenRecording: ObservableObject {
         let screen = NSScreen.screens.first { $0.frame == region.display.frame }
         let available = screen?.visibleFrame ?? region.display.frame
         if region.window == nil {
-            let border = RecordingOutline(contentRect: clip.insetBy(dx: -2, dy: -2),
-                                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            border.isReleasedWhenClosed = false
-            border.animationBehavior = .none
-            border.hidesOnDeactivate = false
-            border.isOpaque = false
-            border.backgroundColor = .clear
-            border.ignoresMouseEvents = true
-            border.hasShadow = false
-            border.level = .floating
-            border.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            border.contentView?.wantsLayer = true
-            border.contentView?.layer?.borderColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
-            border.contentView?.layer?.borderWidth = 2
+            let border = CaptureOutline(clip: clip, color: .systemRed)
             border.orderFrontRegardless()
             outline = border
         }
@@ -187,7 +174,24 @@ final class ScreenRecording: ObservableObject {
     }
 }
 
-private final class RecordingOutline: NSPanel {
+final class CaptureOutline: NSPanel {
+    init(clip: CGRect, color: NSColor) {
+        super.init(contentRect: clip.insetBy(dx: -2, dy: -2),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        ignoresMouseEvents = true
+        hasShadow = false
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        contentView?.wantsLayer = true
+        contentView?.layer?.borderColor = color.withAlphaComponent(0.85).cgColor
+        contentView?.layer?.borderWidth = 2
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 

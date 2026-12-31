@@ -167,7 +167,7 @@ final class HotKeys {
     var trigger: ((Shortcut) -> Void)?
     private var escapeRef: EventHotKeyRef?
     private var escapeDown = false
-    var dismissPin: (() -> Void)?
+    var onEscape: (() -> Void)?
 
     init() {
         var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
@@ -185,7 +185,7 @@ final class HotKeys {
                 // Don't cascade through stacked pins if the user holds Escape down.
                 let wasDown = keys.escapeDown
                 keys.escapeDown = pressed
-                if !pressed && wasDown && keys.escapeRef != nil { keys.dismissPin?() }
+                if !pressed && wasDown && keys.escapeRef != nil { keys.onEscape?() }
             } else if pressed, let action = Shortcut(rawValue: id.id) {
                 keys.trigger?(action)
             }
@@ -193,9 +193,9 @@ final class HotKeys {
         }, types.count, &types, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
 
-    // Register just this key while the pointer is over a pin. The foreground
-    // app retains keyboard focus, and we don't need a global keyboard monitor.
-    func enablePinEscape(_ enabled: Bool) {
+    // Temporary global Escape for a hovered pin or live scrolling. The
+    // underlying app can have focus without a global keyboard monitor.
+    func enableEscape(_ enabled: Bool) {
         guard enabled != (escapeRef != nil) else { return }
         escapeDown = false
         if let escapeRef {

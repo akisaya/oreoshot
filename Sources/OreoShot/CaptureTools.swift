@@ -2,7 +2,7 @@ import SwiftUI
 
 enum CaptureCommand {
     case tool(Tool), adjust, crop, undo, redo, cancel, output(Destination)
-    case recordMode(RecordingFormat?), startRecording
+    case recordMode(RecordingFormat?), startRecording, chooseScrollMode, startScrolling(ScrollMode)
 }
 
 extension Tool {
@@ -142,6 +142,8 @@ struct CaptureBar: View {
             button("arrow.uturn.forward", "重做 (⇧⌘Z)", .redo).disabled(!markup.canRedo)
             separator
             button("square.and.pencil", "打开编辑器 (E)", .output(.edit))
+            button("arrow.down.square", editor.canvas == nil ? "长截图 · 手动 (⇧G) 或自动 (G)" : "调整选区后可开始长截图",
+                   .chooseScrollMode).disabled(editor.canvas != nil)
             button("video", "录制选区", .recordMode(.defaultFormat)).disabled(editor.canvas != nil)
             button("pin", "置顶贴图 (P)", .output(.pin))
             button("square.and.arrow.down", "导出图片与压缩 (S)", .output(.save))
@@ -156,6 +158,49 @@ struct CaptureBar: View {
         }
         .buttonStyle(BarStyle(active: active))
         .accessibilityLabel(label).help(icon.help(label))
+    }
+}
+
+struct ScrollSelectionBar: View {
+    let region: CaptureRegion
+    let command: (CaptureCommand) -> Void
+
+    var body: some View {
+        let valid = ScrollStitcher.supports(width: region.width, height: region.height)
+        let compact = ScrollLayout(region: region).bar.width == ScrollLayout.compactWidth
+        HStack(spacing: 6) {
+            Button { command(.recordMode(nil)) } label: {
+                Image(systemName: "camera").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 30)
+            }.buttonStyle(ScrollButtonStyle(quiet: true)).help("切换到截图").accessibilityLabel("切换到截图")
+            Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 16)
+            if valid {
+                Button { command(.startScrolling(.manual)) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "computermouse").font(.system(size: 13, weight: .medium))
+                        Text("手动滚动")
+                    }.frame(maxWidth: .infinity).frame(height: 34)
+                }
+                .buttonStyle(ScrollButtonStyle())
+                .help("用滚轮或触控板在截图框内向下滚动 (⇧↩)")
+                Button { command(.startScrolling(.automatic)) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.down.2").font(.system(size: 11, weight: .bold))
+                        Text("自动滚动")
+                    }.frame(maxWidth: .infinity).frame(height: 34)
+                }
+                .buttonStyle(ScrollButtonStyle(primary: true))
+                .help("自动向下滚动 (↩) · 请把要滚动的内容放在截图框中央，避开侧栏")
+            } else {
+                Text("选区至少需 64 × 120 像素")
+                    .foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity)
+            }
+            Button { command(.cancel) } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 30)
+            }.buttonStyle(ScrollButtonStyle(quiet: true)).help("取消 (Esc)").accessibilityLabel("取消")
+        }
+        .padding(.horizontal, 7)
+        .font(.system(size: 13, weight: .semibold))
+        .scrollBarBackground(compact: compact)
     }
 }
 

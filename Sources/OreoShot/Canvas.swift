@@ -20,6 +20,7 @@ final class Editor: ObservableObject {
         }
     }
     weak var canvas: DrawingView?
+    var fitWidthOnOpen: UUID?
 
     func beginCrop() {
         guard let canvas, crop == nil else { return }
@@ -142,6 +143,16 @@ struct DrawingSurface: NSViewRepresentable {
         view.needsDisplay = true
         view.updateField()
         view.window?.invalidateCursorRects(for: view)
+        if editor.fitWidthOnOpen == shot.id {
+            // The reused canvas may still have the previous shot's bounds
+            // until SwiftUI has finished laying out the editor controls.
+            DispatchQueue.main.async { [weak view] in
+                guard let view, view.markup === shot, editor.fitWidthOnOpen == shot.id,
+                      view.bounds.width > 80, view.bounds.height > 38 else { return }
+                editor.fitWidthOnOpen = nil
+                editor.fitWidth()
+            }
+        }
     }
 }
 

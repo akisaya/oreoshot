@@ -5,11 +5,11 @@
 
 <p align="center">
   <strong>框选后原地标注，按 <kbd>P</kbd> 把截图贴在手边。</strong><br>
-  <sub>原生 Mac 截图工具 · GIF / MP4 录屏 · 本机处理</sub>
+  <sub>原生 Mac 截图工具 · 自动滚动长截图 · GIF / MP4 录屏 · 本机处理</sub>
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/akisaya/oreoshot/releases/latest">下载最新版</a></strong> · <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#压缩与导出">压缩与导出</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
+  <strong><a href="https://github.com/akisaya/oreoshot/releases/latest">下载最新版</a></strong> · <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#长截图">长截图</a> · <a href="#编辑图片">编辑</a> · <a href="#压缩与导出">压缩与导出</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
@@ -68,6 +68,24 @@ open dist/OreoShot.app
 
 </details>
 
+## 长截图
+
+1. **框选正文**　从猫头菜单选「长截图…」并框选要截的内容。也可以先用区域截图框选，再点工具栏的向下箭头。
+2. **选择滚动方式**　点「手动滚动」后，把鼠标移到正文上，用滚轮或触控板向下滚动。点「自动滚动」后，OreoShot 会从截图框正中央向下滚动，画面不再前进时自动停下。让框的中点落在正文上，避免滚到侧栏。
+3. **查看进度**　点播放按钮切到自动，点暂停按钮切回手动，也可以在控制栏按 <kbd>Space</kbd> 切换。已拼接的内容会保留。点左侧缩略图可展开或收起预览。
+4. **完成**　点对勾、按 <kbd>Return</kbd> 或再按区域截图快捷键，即可在编辑器中浏览、标注或导出长图。点 × 或按 <kbd>Esc</kbd> 放弃本次截图。
+
+手动滚动只需屏幕录制权限。首次使用自动滚动时，OreoShot 会请求控制权限。打开「系统设置 → 隐私与安全」，根据系统版本找到对应的设置。
+
+- **macOS 27.3 及以上**　打开「系统与 App 保护覆盖」，点「+」，在「最近请求」中选择 OreoShot。[Apple 的权限变更说明](https://developer.apple.com/cn/news/?id=oqng0zjk)
+- **macOS 27.0 至 27.2**　打开「设备控制和数据访问」，找到 OreoShot。
+- **macOS 26 及更早版本**　打开「辅助功能」，找到 OreoShot。
+
+授权后回到原窗口，点播放按钮继续。若仍提示需要权限，请先保存重要图片，从猫头菜单退出 OreoShot 后重新打开。没有控制权限时，仍可在选区内手动向下滚动。
+
+> [!TIP]
+> 尽量避开固定侧栏、播放中的视频和整片重复图案。截图期间保持窗口位置和大小不变。出现「未对齐」时，缓慢回滚到上次拼接的位置，再继续向下。回看时不会向上扩展长图。无法确认的画面不会接进长图。长截图隐藏鼠标指针，按原像素拼接，单张最多 6,400 万像素或 65,000 像素高，先达到的限制生效。
+
 ## 编辑图片
 
 截图时按 <kbd>E</kbd>，可以带着标注进入编辑器。也可以从猫头菜单选择「打开编辑器」，拖入图片、按 <kbd>⌘</kbd> <kbd>O</kbd> 打开文件，或用 <kbd>⌘</kbd> <kbd>V</kbd> 粘贴图片。点左上角的时钟图标，可以找回本次运行中最近打开或截取的图片。打开较长的竖图时，可点击左下角的双向箭头按宽度显示，从顶部开始浏览。
@@ -125,7 +143,7 @@ open dist/OreoShot.app
 
 | 默认键 | 全局操作 |
 | :--- | :--- |
-| <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>2</kbd> | 截取窗口或区域，录制时用于停止录屏 |
+| <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>2</kbd> | 截取窗口或区域，长截图时完成拼接，录制时停止录屏 |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>3</kbd> | 把剪贴板里的图片直接贴到桌面 |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>4</kbd> | 隐藏或显示全部贴图 |
 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>5</kbd> | 拾取屏幕颜色，复制 HEX 色值 |
@@ -142,6 +160,7 @@ open dist/OreoShot.app
 | 复制 | <kbd>Return</kbd> 或 <kbd>C</kbd> | <kbd>⌘ C</kbd> |
 | 贴图 | <kbd>P</kbd> | <kbd>⌘ P</kbd> |
 | 打开编辑器 | <kbd>E</kbd> | — |
+| 开始长截图 | 标注前按 <kbd>G</kbd> 自动滚动，<kbd>⇧G</kbd> 手动滚动 | — |
 | 导出图片 | <kbd>S</kbd> | <kbd>⌘ S</kbd> |
 | 画笔 | <kbd>B</kbd> | <kbd>P</kbd> |
 | 裁切 | <kbd>⌘ K</kbd> | <kbd>⌘ K</kbd> |

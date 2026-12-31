@@ -5,6 +5,7 @@ import ServiceManagement
 import UniformTypeIdentifiers
 
 enum Popover { case history, pins }
+enum CaptureKind { case region, full, scroll, record }
 
 protocol LoginItemService {
     var status: SMAppService.Status { get }
@@ -33,10 +34,11 @@ final class Studio: ObservableObject {
     private var parkedExample: Markup.Snapshot?
     @Published private(set) var pins: [PinWindow] = []
     @Published private(set) var pinsHidden = false
-    @Published private(set) var busy = false { didSet { refreshPinEscape() } }
+    @Published private(set) var busy = false { didSet { refreshEscape() } }
     @Published private(set) var recording: ScreenRecording?
+    @Published private(set) var scrolling: ScrollCapture? { didSet { refreshEscape() } }
     @Published private(set) var toast: String?
-    @Published var popover: Popover? { didSet { refreshPinEscape() } }
+    @Published var popover: Popover? { didSet { refreshEscape() } }
     private var trackingMenu = false
     private var menuObservers = Set<AnyCancellable>()
     private let shortcutStore: UserDefaults
@@ -78,17 +80,24 @@ final class Studio: ObservableObject {
 
     func start(presentEditor: @escaping () -> Void) {
         self.presentEditor = presentEditor
-        hotKeys.dismissPin = { [weak self] in self?.dismissHoveredPin(at: NSEvent.mouseLocation) }
+        hotKeys.onEscape = { [weak self] in
+            if let scrolling = self?.scrolling { scrolling.stop(keep: false) }
+            else { self?.dismissHoveredPin(at: NSEvent.mouseLocation) }
+        }
         for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
             NotificationCenter.default.publisher(for: name).sink { [weak self] note in
                 self?.trackingMenu = note.name == NSMenu.didBeginTrackingNotification
-                self?.refreshPinEscape()
+                self?.refreshEscape()
             }.store(in: &menuObservers)
         }
         hotKeys.trigger = { [weak self] key in
             guard let self, self.editingShortcut == nil, self.shortcuts.activeCombo(for: key) != nil else { return }
             if let recording = self.recording, key == .capture {
                 if recording.started != nil { recording.stop() }
+                return
+            }
+            if let scrolling = self.scrolling, key == .capture {
+                scrolling.stop()
                 return
             }
             guard !self.busy, NSApp.modalWindow == nil, self.window?.attachedSheet == nil else { return }
@@ -371,7 +380,7 @@ final class Studio: ObservableObject {
         }
     }
 
-    func capture(full: Bool = false, record: Bool = false) {
+    func capture(_ kind: CaptureKind = .region) {
         guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
         let displays = CaptureDisplay.connected
         guard !displays.isEmpty else { return }
@@ -397,7 +406,7 @@ final class Studio: ObservableObject {
                 let readScreens: CaptureSession.ReadScreens = { displays in
                     try await CaptureDisplay.snapshots(displays, cursor: cursor)
                 }
-                if full {
+                if kind == .full {
                     guard let display = displays.first(where: { $0.frame.containsScreenPoint(pointer) }),
                           let image = try await readScreens([display])[display.id] else { throw CaptureError.display }
                     deliver(Shot("全屏截图", photo: Photo(image), placement: display.frame), to: .edit)
@@ -405,7 +414,7 @@ final class Studio: ObservableObject {
                 }
                 try await captureSelection(restoreEditor: restore) {
                     await withCheckedContinuation { continuation in
-                        session.show(displays, recording: record ? .defaultFormat : nil,
+                        session.show(displays, recording: kind == .record ? .defaultFormat : nil, scrolling: kind == .scroll,
                                      readScreens: readScreens) { continuation.resume(returning: $0) }
                     }
                 }
@@ -424,8 +433,10 @@ final class Studio: ObservableObject {
 
     func captureSelection(restoreEditor: Bool, select: () async -> CaptureOutcome) async throws {
         let outcome: CaptureOutcome
+        var longShot: Shot?
+        var interrupted = false
         do {
-            // Keep existing pins hidden through recording, then restore them
+            // Keep existing pins hidden through live capture, then restore them
             // before delivery so a new pin lands above every previous pin.
             let visiblePins = pins.filter(\.isVisible)
             visiblePins.forEach { $0.orderOut(nil) }
@@ -434,9 +445,23 @@ final class Studio: ObservableObject {
             if case .record(let region, let format) = outcome {
                 guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
                 try await recordClip(region, format: format)
+            } else if case .scroll(let region, let target, let mode, let transition) = outcome {
+                let controller = ScrollCapture(region: region, target: target, mode: mode, transition: transition)
+                scrolling = controller
+                defer { scrolling = nil }
+                if let image = try await controller.run() {
+                    longShot = Shot("长截图", photo: Photo(image))
+                    interrupted = controller.interruption != nil
+                }
             }
         }
         switch outcome {
+        case .scroll:
+            if let longShot {
+                editor.fitWidthOnOpen = longShot.id
+                deliver(longShot, to: .edit)
+                if interrupted { notify("长截图已中断，已保留对齐的部分") }
+            } else if restoreEditor { show() }
         case .cancelled, .record:
             if restoreEditor { show() }
         case .failed(let error):
@@ -589,29 +614,29 @@ final class Studio: ObservableObject {
         return pins.first { $0.windowNumber == number && $0.isVisible && $0.frame.containsScreenPoint(point) }
     }
 
-    func refreshPinEscape() {
-        hotKeys.enablePinEscape(hoveredPin(at: NSEvent.mouseLocation) != nil)
+    func refreshEscape() {
+        hotKeys.enableEscape(!trackingMenu && (scrolling != nil || hoveredPin(at: NSEvent.mouseLocation) != nil))
     }
 
     // A new pin may appear under a stationary pointer. WindowServer can still
     // return the previous window number until AppKit commits the order change.
     private func pinsReordered() {
-        refreshPinEscape()
+        refreshEscape()
         guard !pins.isEmpty, !pinsHidden else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(70)) { [weak self] in
-            self?.refreshPinEscape()
+            self?.refreshEscape()
         }
     }
 
     func dismissHoveredPin(at point: CGPoint) {
         if let pin = hoveredPin(at: point) { remove(pin) }
-        else { refreshPinEscape() }
+        else { refreshEscape() }
     }
 
     func addPin(_ shot: Shot, pixels: CGImage) {
         if pinsHidden { togglePins() }
         let pin = PinWindow(shot: shot, pixels: pixels, offset: pins.count)
-        pin.hoverChanged = { [weak self] in self?.refreshPinEscape() }
+        pin.hoverChanged = { [weak self] in self?.refreshEscape() }
         pin.onAction = { [weak self, weak pin] action in
             guard let self, let pin else { return }
             switch action {

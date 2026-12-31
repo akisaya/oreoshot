@@ -223,12 +223,18 @@ final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    func dismiss() {
+        close()
+        selector.setScreen(nil)
+    }
 }
 
 enum CaptureOutcome {
     case cancelled
     case completed(Shot, Destination)
     case record(CaptureRegion, RecordingFormat)
+    case scroll(CaptureRegion, target: CaptureWindow?, mode: ScrollMode, transition: ScrollTransition)
     case failed(Error)
 }
 
@@ -246,14 +252,16 @@ final class CaptureSession {
     private let visibleWindows: @MainActor () -> [CaptureWindow]
     private(set) var windows = [CaptureWindow]()
     private(set) var recording: RecordingFormat?
+    private(set) var selectingScroll = false
 
     init(visibleWindows: @escaping @MainActor () -> [CaptureWindow] = { CaptureWindow.visible() }) {
         self.visibleWindows = visibleWindows
     }
 
-    func show(_ displays: [CaptureDisplay], recording: RecordingFormat? = nil,
+    func show(_ displays: [CaptureDisplay], recording: RecordingFormat? = nil, scrolling: Bool = false,
               readScreens: @escaping ReadScreens, then: @escaping (CaptureOutcome) -> Void) {
         self.readScreens = readScreens
+        selectingScroll = scrolling && recording == nil
         completion = then
         displayObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -272,6 +280,11 @@ final class CaptureSession {
     }
 
     func changeMode(_ format: RecordingFormat?) {
+        if selectingScroll {
+            selectingScroll = false
+            // Both still-image modes use the same frozen display.
+            if format == nil { current?.showActions(); return }
+        }
         prepare(panels.map { $0.selector.screenInfo }, recording: format)
     }
 
@@ -341,6 +354,34 @@ final class CaptureSession {
         end(.record(region, recording))
     }
 
+    func chooseScrollMode() {
+        guard snapshotTask == nil, recording == nil, let current, current.region != nil,
+              !current.isAnnotating else { return }
+        selectingScroll = true
+        current.showActions()
+    }
+
+    func startScrolling(_ mode: ScrollMode) {
+        guard snapshotTask == nil, recording == nil, let region = current?.region,
+              current?.isAnnotating == false else { return }
+        guard ScrollStitcher.supports(width: region.width, height: region.height) else {
+            chooseScrollMode()
+            return
+        }
+        // Even a clicked window defines a fixed, pixel-aligned display crop.
+        // Window streams can resize or rescale the content between frames.
+        // Lock auto-scroll to the window shown when the user confirmed the
+        // selection. A window appearing while the stream starts must not scroll.
+        let center = CGPoint(x: region.placement.midX, y: region.placement.midY)
+        let target = windows.first { $0.frame.containsScreenPoint(center) }
+        // Transfer the still-visible selection to the stream. Closing it here
+        // would expose the desktop while ScreenCaptureKit prepares its first frame.
+        let transition = ScrollTransition(panels: panels)
+        panels.removeAll()
+        end(.scroll(CaptureRegion(display: region.display, sourceRect: region.sourceRect),
+                    target: target, mode: mode, transition: transition))
+    }
+
     func handleKey(_ event: NSEvent) -> Bool {
         if snapshotTask != nil {
             if event.keyCode == 53 { finish(nil) }
@@ -382,7 +423,9 @@ final class CaptureSession {
         switch event.keyCode {
         case 53: finish(nil)
         case 36, 76:
-            if recording != nil { startRecording() } else { finish(.copy) }
+            if recording != nil { startRecording() }
+            else if selectingScroll { startScrolling(shift ? .manual : .automatic) }
+            else { finish(.copy) }
         case 48: current?.toggleToolbar()
         case 51, 117: current?.markup.deleteSelection()
         case 49:
@@ -392,6 +435,8 @@ final class CaptureSession {
             }
         default:
             if recording != nil { return !command }
+            if key == "g", !command { startScrolling(shift ? .manual : .automatic); return true }
+            if selectingScroll { return !command }
             switch key {
             case "p": finish(.pin)
             case "c": finish(.copy)
@@ -435,7 +480,7 @@ final class CaptureSession {
 
     func finish(_ action: Destination?) {
         guard let action else { end(.cancelled); return }
-        guard recording == nil, snapshotTask == nil, let view = current, let region = view.region,
+        guard recording == nil, !selectingScroll, snapshotTask == nil, let view = current, let region = view.region,
               let photo = photo(for: view, region: region) else { return }
         guard view.editor.prepareForOutput() else { return }
         let shot = Shot(region.window == nil ? "区域截图" : "窗口截图", photo: photo, edits: view.markup, placement: region.placement)
@@ -449,13 +494,11 @@ final class CaptureSession {
         snapshotTask = nil
         readScreens = nil
         recording = nil
+        selectingScroll = false
         windows.removeAll()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver); self.displayObserver = nil }
-        for panel in panels {
-            panel.close()
-            panel.selector.setScreen(nil)
-        }
+        for panel in panels { panel.dismiss() }
         panels.removeAll()
         current = nil
         callback(outcome)
@@ -477,10 +520,11 @@ final class SelectorView: NSView {
     let editor = Editor()
     private(set) var markup = Markup()
     private(set) var screen: CGImage?
+    var cancelPendingScroll: (() -> Void)?
     var isAnnotating: Bool { editor.canvas != nil }
     private var observers = Set<AnyCancellable>()
     private var actionBar: NSView?
-    private var hasRecordBar = false
+    private var hasModeBar = false
     private var hasCropBar = false
     private var cropFromSelection = false
     private var styleBar: NSView?
@@ -548,7 +592,7 @@ final class SelectorView: NSView {
             overlay.update(in: layer, hole: visibleSelection, selected: true, adjustable: !isAnnotating,
                            label: "\(source)\(width) × \(height)", scale: scale, appearance: effectiveAppearance)
         } else {
-            let title = owner?.recording == nil ? "截图" : "录屏"
+            let title = owner?.selectingScroll == true ? "长截图" : (owner?.recording == nil ? "截图" : "录屏")
             let hint = hover.map {
                 screenInfo.frame.contains($0.frame) ? "单击选择 " + String($0.name.prefix(20)) : "单击选择本屏可见区域"
             } ?? "单击选择窗口"
@@ -605,7 +649,11 @@ final class SelectorView: NSView {
         if !selection.isEmpty, let index = corners.firstIndex(where: { hypot($0.x - anchor.x, $0.y - anchor.y) < 10 }) {
             operation = .resize(from: corners[(index + 2) % 4])
         } else if selection.contains(anchor) {
-            if event.clickCount == 2 && owner?.recording == nil { owner?.finish(.copy); return }
+            if event.clickCount == 2 && owner?.recording == nil {
+                if owner?.selectingScroll == true { owner?.startScrolling(.automatic) }
+                else { owner?.finish(.copy) }
+                return
+            }
             operation = .move(selection, from: anchor)
         } else {
             let window = owner?.windows.first { $0.rect(on: screenInfo).contains(anchor) }
@@ -660,13 +708,22 @@ final class SelectorView: NSView {
     }
 
     func perform(_ command: CaptureCommand) {
+        // While the stream is starting the old controls are still visible.
+        // Keep Cancel usable without accepting a second selection.
+        if let cancelPendingScroll {
+            if case .cancel = command { cancelPendingScroll() }
+            return
+        }
         switch command {
         case .recordMode(let format):
             guard !isAnnotating, owner?.activate(self) == true else { return }
             owner?.changeMode(format)
         case .startRecording: owner?.startRecording()
+        case .chooseScrollMode: owner?.chooseScrollMode()
+        case .startScrolling(let mode): owner?.startScrolling(mode)
         case .crop, .tool:
-            guard owner?.recording == nil, editor.crop == nil, let region, owner?.activate(self) == true else { return }
+            guard owner?.recording == nil, owner?.selectingScroll == false, editor.crop == nil,
+                  let region, owner?.activate(self) == true else { return }
             let fromSelection = !isAnnotating
             if !isAnnotating {
                 guard let photo = owner?.photo(for: self, region: region) else { return }
@@ -737,17 +794,24 @@ final class SelectorView: NSView {
         positionBars()
     }
 
-    private func showActions() {
+    fileprivate func showActions() {
         // The session can switch modes on a different display. Refresh both the
         // toolbar type and the output dimensions when this panel becomes active.
-        if owner?.recording != nil || hasRecordBar || hasCropBar != (editor.crop != nil) {
+        let modeBar = owner?.recording != nil || owner?.selectingScroll == true
+        if modeBar || hasModeBar || hasCropBar != (editor.crop != nil) {
             actionBar?.removeFromSuperview()
             actionBar = nil
         }
-        hasRecordBar = owner?.recording != nil
+        hasModeBar = modeBar
         hasCropBar = editor.crop != nil
         if actionBar == nil, hasCropBar {
             let bar = NSHostingView(rootView: CropControls(editor: editor, move: moveBar).environment(\.colorScheme, .dark))
+            addSubview(bar)
+            actionBar = bar
+        } else if actionBar == nil, owner?.selectingScroll == true, let region {
+            let bar = NSHostingView(rootView: ScrollSelectionBar(region: region) { [weak self] in
+                self?.perform($0)
+            })
             addSubview(bar)
             actionBar = bar
         } else if actionBar == nil, let format = owner?.recording, let region {
@@ -783,6 +847,15 @@ final class SelectorView: NSView {
 
     private func positionBars() {
         guard let bar = actionBar else { return }
+        if owner?.selectingScroll == true, let region {
+            // Same frame as the live control panel, converted to the flipped selector.
+            let frame = ScrollLayout(region: region).bar
+            bar.frame = CGRect(x: frame.minX - screenInfo.frame.minX, y: screenInfo.frame.maxY - frame.maxY,
+                               width: frame.width, height: frame.height)
+            bar.isHidden = toolbarHidden
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         let size = bar.fittingSize
         let selection = visibleSelection
         let styles = isAnnotating && !hasCropBar
@@ -817,6 +890,6 @@ final class SelectorView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         if editor.crop != nil { editor.cancelCrop() }
-        else { owner?.finish(nil) }
+        else { perform(.cancel) }
     }
 }

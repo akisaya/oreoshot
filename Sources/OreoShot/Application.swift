@@ -123,8 +123,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let file = submenu("文件")
         file.delegate = self
-        (NSApp as? CaptureMenuApplication)?.captureActions = [#selector(region), #selector(full)]
+        (NSApp as? CaptureMenuApplication)?.captureActions = [#selector(region), #selector(scroll), #selector(full)]
         file.addItem(withTitle: "区域截图", action: #selector(region), keyEquivalent: "").target = self
+        file.addItem(withTitle: "长截图…", action: #selector(scroll), keyEquivalent: "").target = self
         file.addItem(withTitle: "录屏…", action: #selector(record), keyEquivalent: "").target = self
         file.addItem(withTitle: "全屏截图", action: #selector(full), keyEquivalent: "").target = self
         file.addItem(withTitle: "打开图片…", action: #selector(open), keyEquivalent: "o").target = self
@@ -154,10 +155,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let oreo = NSImage.oreoStatusIcon()
         let stop = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "OreoShot · 停止录屏")
-        statusObserver = studio.$recording.sink { [weak self] active in
+        let finish = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "OreoShot · 完成长截图")
+        statusObserver = studio.$recording.combineLatest(studio.$scrolling).sink { [weak self] recording, scrolling in
             guard let button = self?.status.button else { return }
-            button.image = active == nil ? oreo : stop
-            button.contentTintColor = active == nil ? nil : .systemRed
+            button.image = scrolling != nil ? finish : (recording != nil ? stop : oreo)
+            button.contentTintColor = scrolling != nil ? .systemPurple : (recording != nil ? .systemRed : nil)
             button.toolTip = button.image?.accessibilityDescription
         }
         let menu = NSMenu()
@@ -192,7 +194,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add("停止并保存录屏", #selector(stopRecording), key: .capture)
             return
         }
+        if studio.scrolling != nil {
+            add("完成长截图", #selector(finishScroll), key: .capture)
+            add("取消长截图", #selector(cancelScroll))
+            return
+        }
         add("区域截图", #selector(region), key: .capture)
+        add("长截图…", #selector(scroll))
         add("全屏截图", #selector(full))
         add("剪贴板贴图", #selector(pinClipboard), key: .pinClipboard)
         add("拾色器", #selector(pickColor), key: .pickColor)
@@ -218,7 +226,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return .terminateCancel
     }
 
-    @objc private func record() { studio.capture(record: true) }
+    @objc private func record() { studio.capture(.record) }
+    @objc private func scroll() { studio.capture(.scroll) }
+    @objc private func finishScroll() { studio.scrolling?.stop() }
+    @objc private func cancelScroll() { studio.scrolling?.stop(keep: false) }
     @objc private func pickColor() { studio.pickColor() }
     @objc private func stopRecording() { studio.recording?.stop() }
     @objc private func show() { studio.show() }
@@ -234,7 +245,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var textEditor: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if studio.busy { return menuItem.action == #selector(stopRecording) }
+        if studio.busy {
+            switch menuItem.action {
+            case #selector(stopRecording): return studio.recording != nil
+            case #selector(finishScroll): return studio.scrolling?.canFinish == true
+            case #selector(cancelScroll): return studio.scrolling != nil
+            default: return false
+            }
+        }
         if studio.settingsPanel?.isKeyWindow == true {
             switch menuItem.action {
             case #selector(save), #selector(pin), #selector(copy(_:)), #selector(paste(_:)),
@@ -272,5 +290,5 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func zoomOut() { studio.editor.setZoom(studio.editor.zoom / 1.25) }
     @objc private func fit() { studio.editor.setZoom(1) }
     @objc private func region() { studio.capture() }
-    @objc private func full() { studio.capture(full: true) }
+    @objc private func full() { studio.capture(.full) }
 }
