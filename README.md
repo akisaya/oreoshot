@@ -9,17 +9,19 @@
 </p>
 
 <p align="center">
-  <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
+  <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#压缩与导出">压缩与导出</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/capture-to-pin.png">
-    <img src="docs/images/capture-to-pin.gif" width="720" alt="在示例行程中框选集合时间，画箭头指向 16:30，按 P 贴图。切到出发清单后，贴图仍在最上层。">
+    <img src="docs/images/capture-to-pin.gif" width="720" alt="框选 16:30 的集合时间，画箭头并按 P 贴图。切到出发清单，拖动贴图右下角缩小，再按 Esc 关闭。">
   </picture>
   <br>
-  <sub>把集合时间贴在出发清单旁边，切换窗口也能看到。</sub>
+  <sub>按 P 把集合时间贴在清单旁，拖动边缘或四角调整大小。</sub>
 </p>
+
+**[v1.3.23 更新](https://github.com/akisaya/oreoshot/releases/tag/v1.3.23)**　贴图可以拖动边缘缩放。截图时按 <kbd>E</kbd> 进入编辑器，即可旋转、翻转或压缩图片，支持导出 PNG、JPEG、HEIC 和 TIFF。
 
 ## 安装与授权
 
@@ -70,12 +72,12 @@ open dist/OreoShot.app
 
 ## 编辑图片
 
-从猫头菜单选择「打开编辑器」，拖入图片、按 <kbd>⌘</kbd> <kbd>O</kbd> 打开文件，或用 <kbd>⌘</kbd> <kbd>V</kbd> 粘贴图片。点左上角的时钟图标，可以找回本次运行中最近打开或截取的图片。打开较长的竖图时，可点击左下角的双向箭头按宽度显示，从顶部开始浏览。
+截图时按 <kbd>E</kbd>，可以带着标注进入编辑器。也可以从猫头菜单选择「打开编辑器」，拖入图片、按 <kbd>⌘</kbd> <kbd>O</kbd> 打开文件，或用 <kbd>⌘</kbd> <kbd>V</kbd> 粘贴图片。点左上角的时钟图标，可以找回本次运行中最近打开或截取的图片。打开较长的竖图时，可点击左下角的双向箭头按宽度显示，从顶部开始浏览。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-dark.webp">
-    <img src="docs/images/editor-light.webp" width="860" alt="OreoShot 编辑器中的富士山示例图，白色箭头标出山顶，椭圆圈出湖上的小船，底部是标注工具栏。">
+    <img src="docs/images/editor-light.webp" width="860" alt="富士山标注示例。编辑器左上角是压缩、旋转与翻转，底部是标注工具，右下角有贴图、复制和导出。">
   </picture>
 </p>
 
@@ -84,8 +86,24 @@ open dist/OreoShot.app
 - **修改标注**　按 <kbd>V</kbd> 选中并拖动标注，或调整颜色和线宽。双击文字重新编辑，按 <kbd>Delete</kbd> 删除选中项。
 - **打码**　按 <kbd>M</kbd> 后拖动框选。截图浮条和编辑器都在色板右侧提供两种模式。像素块是默认模式，实心色块用于纯色遮挡，默认黑色。直接点色板也可切换到对应的纯色。按 <kbd>V</kbd> 选中已有打码后可以切换模式或改色。
 - **贴图**　点击编辑器右下角的图钉，或按 <kbd>⌘</kbd> <kbd>P</kbd>，即可置顶当前图片。点图钉旁的下拉箭头，可从剪贴板贴图或管理已有贴图。
-- **压缩图片**　点击左上角旋转按钮左侧的压缩图标（画框内两支箭头向内）。默认使用 JPEG，质量 85%，保留原尺寸。也可以切换为 HEIC。拖动「质量」或「尺寸」滑块查看文件大小，点击「保存压缩副本」。透明区域会填白。
-- **导出图片**　按 <kbd>⌘</kbd> <kbd>S</kbd> 或点击右下角的导出按钮，在保存面板里切换 PNG、JPEG、HEIC 或 TIFF。可调整输出尺寸（10%–100%），查看编码后的文件大小。需要保留透明背景时请选择 PNG 或 TIFF。
+
+## 压缩与导出
+
+**压缩图片**　点编辑器左上角的压缩按钮。它在旋转按钮左侧，图标是画框内的两支向内箭头。选择 JPEG 或 HEIC，拖动「尺寸」或「质量」滑块，确认文件大小和输出分辨率后，点「保存压缩副本」。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/compress-dark.webp">
+    <img src="docs/images/compress-light.webp" width="596" alt="图片压缩面板。示例选择 JPEG，尺寸 75%，质量 85%，输出 1254 × 706 像素，文件大小为 363 KB。">
+  </picture>
+  <br>
+  <sub>这张图缩至 75% 后为 363 KB。默认保留原尺寸，JPEG 质量为 85%。</sub>
+</p>
+
+**导出图片**　截图时按 <kbd>S</kbd>，或在编辑器按 <kbd>⌘</kbd> <kbd>S</kbd>。导出面板默认选用 PNG，可将尺寸调至原图的 10%–100%。
+
+- **PNG、TIFF** 可保留透明背景。**JPEG、HEIC** 可调整质量，透明区域会填白。
+- 图片和录屏的默认文件名都用下划线分隔，例如 `OreoShot_2026-12-31_15.04.05.png`。压缩副本在扩展名前加 `_压缩`。
 - 复制和导出会把标注合并到图片中，画布缩放不会改变导出尺寸。用马赛克遮挡敏感信息时，请在分享前检查导出结果。
 
 ## 拾色器
@@ -123,7 +141,7 @@ open dist/OreoShot.app
 | :--- | :--- | :--- |
 | 复制 | <kbd>Return</kbd> 或 <kbd>C</kbd> | <kbd>⌘ C</kbd> |
 | 贴图 | <kbd>P</kbd> | <kbd>⌘ P</kbd> |
-| 压缩图片 | <kbd>E</kbd> 进入编辑器 | 顶部工具栏内的双箭头压缩图标 |
+| 打开编辑器 | <kbd>E</kbd> | — |
 | 导出图片 | <kbd>S</kbd> | <kbd>⌘ S</kbd> |
 | 画笔 | <kbd>B</kbd> | <kbd>P</kbd> |
 | 裁切 | <kbd>⌘ K</kbd> | <kbd>⌘ K</kbd> |

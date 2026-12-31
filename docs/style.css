@@ -133,9 +133,18 @@ h1 i:nth-child(4) { top: calc(100% + 1px); left: calc(100% + 1px) }
 .hint { margin: 35px 0 8px; font-size: 14px; gap: 6px; color: var(--muted) }
 .hint button { color: var(--accent); margin-left: 11px; gap: 5px }
 .hint .icon { width: 16px; height: 16px }
-#sticker { position: fixed; right: 5vw; bottom: 8vh; z-index: 5; width: min(330px,66vw); box-shadow: 0 12px 40px #100a3844; cursor: grab; touch-action: none; user-select: none }
+#sticker { position: fixed; right: 5vw; bottom: 8vh; z-index: 5; width: min(330px,66vw); height: fit-content; max-width: min(94%, 160dvh); box-shadow: 0 12px 40px #100a3844; cursor: grab; touch-action: none; user-select: none }
 #sticker:active { cursor: grabbing }
-#sticker img { display: block; width: 100%; pointer-events: none }
+#sticker[data-resize]::after {
+  content: "↔"; position: absolute; pointer-events: none; width: 14px; height: 14px;
+  left: clamp(12px,var(--x),100% - 12px); top: clamp(12px,var(--y),100% - 12px);
+  background: #141414cc; color: white; font: bold 10px/14px sans-serif;
+  border-radius: 50%; text-align: center; transform: translate(-50%,-50%) rotate(var(--angle,0deg));
+}
+#sticker[data-resize=ns] { --angle: 90deg }
+#sticker[data-resize=nwse] { --angle: 45deg }
+#sticker[data-resize=nesw] { --angle: -45deg }
+#sticker img { display: block; width: 100%; height: auto; pointer-events: none }
 #sticker button { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; background: #151523cb; width: 29px; height: 29px; border-radius: 50%; color: white }
 dialog { border: 0; padding: 0; width: min(760px,94vw); border-radius: 20px; color: var(--ink); background: var(--panel); box-shadow: 0 20px 80px #14122d50 }
 dialog::backdrop { background: #0d0b26a6; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px) }
@@ -165,18 +174,8 @@ h2 { font-size: clamp(32px,3.2vw,44px); line-height: 1.25; font-weight: 740; let
   background: radial-gradient(ellipse at 10% 10%,#ffd7bc,transparent 65%),linear-gradient(120deg,#fcc6e5,#c1baff 85%);
 }
 .previews img { display: block; width: 100%; height: 100%; object-fit: cover }
-#editor img { width: 86%; height: auto; border-radius: 2cqw; box-shadow: 0 2cqw 5cqw #21165930 }
-#pinned { background: linear-gradient(150deg,#f9dfc0,#ffdabb 20%,#feb1ae 60%,#ceaeff) }
-.list-window, .pinned-note { position: absolute; border-radius: 2.4cqw; padding: 4cqw; line-height: 1.4; box-shadow: 0 2cqw 6cqw #18114124 }
-.list-window { background: var(--panel); width: 59%; left: 10%; padding-top: 10cqw }
-.list-window::before { content: ""; position: absolute; width: 1.8cqw; height: 1.8cqw; top: 3cqw; border-radius: 50%; background: #ff6059; box-shadow: 3.2cqw 0 #febc2e,6.4cqw 0 #29c840 }
-.list-window b { display: block; font-size: 4cqw; margin-bottom: 2cqw }
-.list-window span { display: flex; gap: 1.3cqw; align-items: center; color: var(--sub); padding: 2cqw 0; border-top: 1px solid var(--line) }
-.list-window span::before { content: ""; width: 2.4cqw; height: 2.4cqw; border: .25cqw solid var(--muted); border-radius: 50% }
-.pinned-note { color: #372479; background: #ede9ff; top: 15%; right: 7%; font-size: 2.4cqw; transform: rotate(5deg); border-radius: .8cqw }
-.pinned-note b { font-size: 3cqw }
-.pinned-note strong { display: block; color: #6746e5; font-size: 7cqw; letter-spacing: -.05em; margin-bottom: .6cqw }
-.pinned-note .icon { position: absolute; top: -3.9cqw; right: 3cqw; color: #6d51ff; width: 7cqw; height: 7cqw; fill: #ab9bff; transform: rotate(26deg) }
+#editor img, #pinned img { width: 92%; height: auto; border-radius: 2cqw; box-shadow: 0 2cqw 5cqw #21165930 }
+#pinned { background: linear-gradient(145deg,#c5c6ff,#d9c8ff 46%,#ffc2ad) }
 #recording { background: url("images/fuji.webp") center / cover; color: white }
 .rec-frame { position: absolute; inset: 13% 12% 23%; border: .4cqw solid #ff5356; box-shadow: 0 0 0 100cqw #14152955; border-radius: 1cqw }
 .rec-frame span, .rec-info { position: absolute; display: flex; gap: 1.6cqw; align-items: center; padding: 1cqw 2cqw; border-radius: 1.5cqw; background: #171628ec; font-size: 2.6cqw; font-variant-numeric: tabular-nums }
@@ -268,7 +267,7 @@ footer .brand { font-size: 19px; color: var(--ink); margin-right: auto }
   .hint { margin-top: 25px; font-size: 13px }
   .showcase-inner, .shortcuts { display: block }
   .feature-list { position: relative; display: flex; margin-bottom: 104px }
-  .feature-list button { width: 25%; padding: 13px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: clamp(13px,3.45vw,16px); border-radius: 13px }
+  .feature-list button { width: 20%; padding: 13px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: clamp(12px,3.45vw,16px); border-radius: 13px }
   .feature-list button + button { margin-top: 0 }
   .feature-list .icon { width: 23px; height: 23px }
   .feature-list small { position: absolute; inset: calc(100% + 16px) 2% auto; margin: 0; text-align: center; text-wrap: pretty }

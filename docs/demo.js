@@ -196,27 +196,69 @@
 
   document.getElementById("pin").onclick = () => {
     sticker.querySelector("img").src = snapshot().toDataURL();
-    sticker.style.left = sticker.style.top = "";
+    sticker.style.left = sticker.style.top = sticker.style.width = "";
     sticker.hidden = false;
-    notify("已贴到网页上，拖动可移位");
+    notify("拖动中间移位，拖动边缘缩放");
   };
   sticker.querySelector("button").onclick = () => { sticker.hidden = true; };
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && !document.querySelector("dialog[open]")) sticker.hidden = true;
   });
-  let dx, dy;
+  let drag;
+  const ratio = width / height;
   function place(x, y) {
-    sticker.style.left = Math.max(0, Math.min(x, innerWidth - sticker.offsetWidth)) + "px";
-    sticker.style.top = Math.max(0, Math.min(y, innerHeight - sticker.offsetHeight)) + "px";
+    const viewport = document.documentElement;
+    sticker.style.left = Math.max(0, Math.min(x, viewport.clientWidth - sticker.offsetWidth)) + "px";
+    sticker.style.top = Math.max(0, Math.min(y, viewport.clientHeight - sticker.offsetHeight)) + "px";
+  }
+  function handle(e, rect) {
+    const margin = e.pointerType === "touch" ? 18 : 9;
+    const x = e.clientX < rect.left + margin ? -1 : e.clientX > rect.right - margin ? 1 : 0;
+    const y = e.clientY < rect.top + margin ? -1 : e.clientY > rect.bottom - margin ? 1 : 0;
+    return { x, y };
+  }
+  function clearHint() {
+    sticker.style.cursor = "";
+    sticker.removeAttribute("data-resize");
+  }
+  function hover(e) {
+    const rect = sticker.getBoundingClientRect();
+    const { x, y } = handle(e, rect);
+    if (e.target !== sticker || (!x && !y)) return clearHint();
+    const direction = !y ? "ew" : !x ? "ns" : x === y ? "nwse" : "nesw";
+    sticker.style.cursor = direction + "-resize";
+    sticker.dataset.resize = direction;
+    sticker.style.setProperty("--x", (e.clientX - rect.left) + "px");
+    sticker.style.setProperty("--y", (e.clientY - rect.top) + "px");
+  }
+  function resize(rect, newWidth, x, y) {
+    sticker.style.width = Math.max(132, newWidth) + "px";
+    place(rect.left + (rect.width - sticker.offsetWidth) * (1 - x) / 2,
+          rect.top + (rect.height - sticker.offsetHeight) * (1 - y) / 2);
   }
   sticker.onpointerdown = e => {
     if (e.target !== sticker || !e.isPrimary || e.button !== 0) return;
+    const rect = sticker.getBoundingClientRect();
+    drag = { rect, startX: e.clientX, startY: e.clientY, ...handle(e, rect) };
+    sticker.removeAttribute("data-resize");
     sticker.setPointerCapture(e.pointerId);
-    dx = e.clientX - sticker.offsetLeft;
-    dy = e.clientY - sticker.offsetTop;
   };
   sticker.onpointermove = e => {
-    if (sticker.hasPointerCapture(e.pointerId)) place(e.clientX - dx, e.clientY - dy);
+    if (!drag) return hover(e);
+    if (!sticker.hasPointerCapture(e.pointerId)) return;
+    const { rect, startX, startY, x, y } = drag;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (!x && !y) return place(rect.left + dx, rect.top + dy);
+    // Project corner drags onto the image diagonal so the aspect ratio stays fixed.
+    const delta = (x * dx + y * dy / ratio) / (x * x + y * y / (ratio * ratio));
+    resize(rect, rect.width + delta, x, y);
+  };
+  sticker.onpointerleave = clearHint;
+  sticker.onlostpointercapture = () => { drag = null; clearHint(); };
+  sticker.onkeydown = e => {
+    if (e.metaKey || e.ctrlKey || !["+", "=", "-"].includes(e.key)) return;
+    const rect = sticker.getBoundingClientRect();
+    resize(rect, rect.width * (e.key === "-" ? 0.8 : 1.25), 0, 0);
   };
   window.addEventListener("resize", () => {
     if (!sticker.hidden) place(sticker.offsetLeft, sticker.offsetTop);

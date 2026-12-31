@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OreoShot · 截个图，随手贴 | Mac 原生截图与贴图工具</title>
-  <meta name="description" content="框选后原地标注，按 P 把截图贴在手边。OreoShot 是一款免费的 Mac 原生截图工具，支持窗口截图、置顶贴图、录屏和屏幕取色，所有操作都在本机完成。">
+  <meta name="description" content="框选后原地标注，按 P 把截图贴在手边。OreoShot 是一款免费的 Mac 原生截图工具，支持贴图缩放、图片旋转与翻转、压缩导出、录屏和屏幕取色，所有操作都在本机完成。">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://akisaya.github.io/oreoshot/">
   <link rel="icon" href="images/oreoshot.png">
   <link rel="apple-touch-icon" href="images/oreoshot.png">
   <meta property="og:title" content="OreoShot · 截个图，随手贴">
-  <meta property="og:description" content="一款轻巧的 Mac 原生截图工具。原地标注、置顶贴图、录屏和取色。">
+  <meta property="og:description" content="一款轻巧的 Mac 原生截图工具。原地标注、置顶贴图、压缩导出、录屏和取色。">
   <meta property="og:image" content="https://akisaya.github.io/oreoshot/images/editor-light.webp">
   <meta property="og:url" content="https://akisaya.github.io/oreoshot/">
   <meta property="og:type" content="website">
@@ -51,7 +51,7 @@
         <h1 id="title">截个图，<span>随手贴<i></i><i></i><i></i><i></i>
           <svg class="pointer" viewBox="0 0 44 48" aria-hidden="true"><path d="M5 4 39 22 25 25 34 40 26 45 17 29 7 39Z"/></svg>
         </span></h1>
-        <p>轻巧的 Mac 原生截图工具，<span>原地标注、置顶贴图、录屏和取色。</span></p>
+        <p>在 Mac 上截图、标注、贴图，<span>还可以压缩图片、录屏和取色。</span></p>
         <div class="actions">
           <a class="button primary" data-download href="https://github.com/akisaya/oreoshot/releases/download/v1.3.23/OreoShot-1.3.23-macOS-arm64.zip"><svg aria-hidden="true" class="icon"><use href="icons.svg#apple"/></svg>免费下载</a>
           <a class="button secondary" id="watch" href="images/capture-to-pin.gif"><svg aria-hidden="true" class="icon"><use href="icons.svg#play"/></svg>观看演示</a>
@@ -96,17 +96,20 @@
           <div class="toast" role="status"></div>
         </div>
       </div>
-      <div class="hint"><svg aria-hidden="true" class="icon"><use href="icons.svg#cursor"/></svg>在选区内拖动，试试标注<button id="reset"><svg aria-hidden="true" class="icon"><use href="icons.svg#restart"/></svg>重置</button></div>
+      <div class="hint"><svg aria-hidden="true" class="icon"><use href="icons.svg#cursor"/></svg>在选区内标注，点图钉试试缩放<button id="reset"><svg aria-hidden="true" class="icon"><use href="icons.svg#restart"/></svg>重置</button></div>
     </section>
     <section class="showcase wrap" id="features" aria-labelledby="features-heading">
-      <h2 id="features-heading">一只猫，四样本领</h2>
+      <h2 id="features-heading">一只猫，五样本领</h2>
       <div class="showcase-inner">
         <div class="feature-list" role="group" aria-label="选择功能预览">
           <button aria-pressed="true" aria-controls="editor">
-            <svg aria-hidden="true" class="icon"><use href="icons.svg#focus"/></svg><span>截图标注<small>点击窗口或拖出选区，松手就能画箭头、写文字、打马赛克。也可以打开已有图片，裁切后继续编辑。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
+            <svg aria-hidden="true" class="icon"><use href="icons.svg#focus"/></svg><span>截图标注<small>框选后直接画箭头、写文字、打马赛克。按 E 进入编辑器，旋转或翻转图片后，标注仍可单独调整。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
           </button>
           <button aria-pressed="false" aria-controls="pinned">
-            <svg aria-hidden="true" class="icon"><use href="icons.svg#pin"/></svg><span>桌面贴图<small>在选区按 P，把参考图钉在最上层。滚动缩放，按住 ⌥ 滚动调透明度，鼠标移到贴图上按 Esc 收起。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
+            <svg aria-hidden="true" class="icon"><use href="icons.svg#pin"/></svg><span>桌面贴图<small>按 P 置顶选区。拖动中间移位，拖动边缘或四角等比缩放。点编辑器右下角图钉旁的箭头管理贴图。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
+          </button>
+          <button aria-pressed="false" aria-controls="compress">
+            <svg aria-hidden="true" class="icon"><use href="icons.svg#compress"/></svg><span>压缩导出<small>点编辑器左上角的压缩按钮，调整尺寸和质量，预览文件大小。按 ⌘S 可导出 PNG、JPEG、HEIC 或 TIFF。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
           </button>
           <button aria-pressed="false" aria-controls="picker">
             <svg aria-hidden="true" class="icon"><use href="icons.svg#picker"/></svg><span>屏幕取色<small>放大光标下的像素，用方向键微调位置。实时查看 HEX 和 RGB，按回车就能复制色值。</small></span><svg aria-hidden="true" class="icon"><use href="icons.svg#next"/></svg>
@@ -117,11 +120,13 @@
         </div>
         <div class="previews">
           <figure id="editor">
-            <img data-scheme="editor" src="images/editor-light.webp" alt="OreoShot 编辑器内的富士山标注示例" loading="lazy" width="1400" height="983">
+            <img data-scheme="editor" src="images/editor-light.webp" alt="新版编辑器，左上角提供压缩和旋转，右下角可置顶贴图、复制或导出" loading="lazy" width="1600" height="1123">
           </figure>
           <figure id="pinned" hidden>
-            <div class="list-window"><b>出发清单</b><span>相机和镜头</span><span>备用电池</span><span>三脚架</span></div>
-            <div class="pinned-note"><svg aria-hidden="true" class="icon"><use href="icons.svg#pin"/></svg><b>湖畔日落 · 集合时间</b><strong>16:30</strong>河口湖北岸 · 一号观景台</div>
+            <img src="images/capture-to-pin.png" alt="集合时间贴在清单旁，鼠标悬停在右下角时显示小双箭头" width="720" height="396" loading="lazy">
+          </figure>
+          <figure id="compress" hidden>
+            <img data-scheme="compress" src="images/compress-light.webp" alt="图片压缩面板，将示例图缩到 75%，以 85% 质量导出 JPEG 后为 363 KB" width="1192" height="836" loading="lazy">
           </figure>
           <figure id="picker" hidden>
             <img data-scheme="picker" src="images/picker-light.webp" width="704" height="480" loading="lazy" alt="取色放大镜，色值 #F2BF90，RGB 242, 191, 144">
@@ -154,12 +159,14 @@
           <div><dt>选中整个屏幕</dt><dd><kbd>Space</kbd></dd></div>
           <div><dt>将选区贴到桌面</dt><dd><kbd>P</kbd></dd></div>
           <div><dt>复制截图</dt><dd><kbd>Return</kbd></dd></div>
+          <div><dt>带标注进入编辑器</dt><dd><kbd>E</kbd></dd></div>
           <div><dt>导出图片</dt><dd><kbd>S</kbd></dd></div>
         </dl>
         <dl id="editing" hidden>
           <div><dt>打开图片</dt><dd><kbd>⌘</kbd><kbd>O</kbd></dd></div>
           <div><dt>裁切图片</dt><dd><kbd>⌘</kbd><kbd>K</kbd></dd></div>
           <div><dt>置顶为贴图</dt><dd><kbd>⌘</kbd><kbd>P</kbd></dd></div>
+          <div><dt>导出图片</dt><dd><kbd>⌘</kbd><kbd>S</kbd></dd></div>
           <div><dt>撤销上一步</dt><dd><kbd>⌘</kbd><kbd>Z</kbd></dd></div>
         </dl>
       </div>
@@ -179,6 +186,10 @@
       <details><summary>为什么截图和录屏需要权限？<svg aria-hidden="true" class="icon"><use href="icons.svg#plus"/></svg></summary>
         <p>macOS 要求应用在读取其他窗口和屏幕画面前获得授权。在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 OreoShot，再从猫头菜单退出并重新打开。仅编辑本地图片无需这项权限。</p>
       </details>
+      <details><summary>怎样压缩图片或保留透明背景？<svg aria-hidden="true" class="icon"><use href="icons.svg#plus"/></svg></summary>
+        <p>截图时按 E，点编辑器左上角的双箭头图标。选择 JPEG 或 HEIC，调整尺寸和质量，再点「保存压缩副本」。这两种格式会把透明区域填白。如果需要保留透明背景，按 ⌘S，选择 PNG 或 TIFF。</p>
+        <p>保存时，图片和录屏的默认文件名都不含空格，压缩副本会在扩展名前加上「_压缩」。</p>
+      </details>
       <details><summary>截图会上传吗？退出后还能找回吗？<svg aria-hidden="true" class="icon"><use href="icons.svg#plus"/></svg></summary>
         <p>截图、标注、取色和录屏都在本机完成。最近图片最多保留 10 张，原图临时缓存在本机磁盘。退出应用会清空最近图片和贴图，请把需要保留的内容先存为文件。</p>
       </details>
@@ -195,11 +206,11 @@
   </footer>
   <dialog aria-labelledby="movie-title">
     <div><h2 id="movie-title">从截图到贴图</h2><button aria-label="关闭演示" autofocus><svg aria-hidden="true" class="icon"><use href="icons.svg#cross"/></svg></button></div>
-    <img width="720" height="396" alt="截下集合时间，按 A 画出箭头，按 P 将选区贴在出发清单旁边">
-    <p>按 ⌃⌘2 框选，用 A 画箭头，再按 P 置顶贴图。</p>
+    <img width="720" height="396" alt="截下集合时间，按 A 画出箭头，按 P 贴到出发清单旁，再拖动右下角缩放">
+    <p>按 ⌃⌘2 框选，用 A 画箭头，按 P 贴图，再拖动四角缩放。</p>
   </dialog>
-  <aside id="sticker" aria-label="网页贴图" hidden>
-    <img alt="你标注的贴图，可拖动" draggable="false">
+  <aside id="sticker" aria-label="网页贴图，按加减键缩放" tabindex="0" hidden>
+    <img alt="标注后的贴图，拖动中间移位，拖动边缘或按加减键缩放" width="1080" height="600" draggable="false">
     <button aria-label="关闭贴图"><svg aria-hidden="true" class="icon"><use href="icons.svg#cross"/></svg></button>
   </aside>
 </body>
