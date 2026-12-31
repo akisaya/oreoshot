@@ -10,6 +10,12 @@
 
 下载 [Actions 测试包](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 需要登录 GitHub。面向普通用户分发时，请使用已公开的 [Releases](https://github.com/akisaya/oreoshot/releases)。
 
+## 发布产品主页
+
+[产品主页](https://akisaya.github.io/oreoshot/) 的静态文件放在 [`site/`](../site/)，使用指南和维护文档放在 `docs/`。在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` 即可[本地预览](http://127.0.0.1:8000/)。
+
+仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。[Pages 工作流](../.github/workflows/pages.yml) 在 `main` 上的 `site/` 或工作流自身变更时发布，也可在 Actions 中手动运行。发布内容仅包含 `site/` 下的静态文件，单独更新 Markdown 文档无需重新部署。
+
 ## 发布一个版本
 
 1. 在 [Info.plist](../Resources/Info.plist) 中更新版本号和构建号，将修改合入 `main`，确认 CI 通过。

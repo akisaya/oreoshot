@@ -1,33 +1,31 @@
 <h1 align="center">
-  <img src="docs/images/oreoshot.png" width="108" height="108" alt=""><br>
+  <img src="site/images/oreoshot.png" width="108" height="108" alt=""><br>
   OreoShot
 </h1>
 
 <p align="center">
   <strong>框选后原地标注，按 <kbd>P</kbd> 把截图贴在手边。</strong><br>
-  <sub>Apple 芯片 · macOS 14+ · 常驻菜单栏 · 本机处理 · GIF / MP4 录屏</sub>
+  <sub>原生 Mac 截图工具 · GIF / MP4 录屏 · 本机处理</sub>
 </p>
 
 <p align="center">
-  <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#压缩与导出">压缩与导出</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
+  <strong><a href="https://github.com/akisaya/oreoshot/releases/latest">下载最新版</a></strong> · <a href="https://akisaya.github.io/oreoshot/">产品主页</a> · <a href="#安装与授权">安装</a> · <a href="#第一张截图">截图</a> · <a href="#编辑图片">编辑</a> · <a href="#压缩与导出">压缩与导出</a> · <a href="#拾色器">拾色器</a> · <a href="#快捷键">快捷键</a> · <a href="#录屏">录屏</a> · <a href="#常见问题">常见问题</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/capture-to-pin.png">
-    <img src="docs/images/capture-to-pin.gif" width="720" alt="框选 16:30 的集合时间，画箭头并按 P 贴图。切到出发清单，拖动贴图右下角缩小，再按 Esc 关闭。">
+    <source media="(prefers-reduced-motion: reduce)" srcset="site/images/capture-to-pin.png">
+    <img src="site/images/capture-to-pin.gif" width="720" alt="框选 16:30 的集合时间，画箭头并按 P 贴图。切到出发清单，拖动贴图右下角缩小，再按 Esc 关闭。">
   </picture>
   <br>
-  <sub>按 P 把集合时间贴在清单旁，拖动边缘或四角调整大小。</sub>
+  <sub>把集合时间贴在清单旁，拖动边缘或四角调整大小。</sub>
 </p>
-
-**[v1.3.23 更新](https://github.com/akisaya/oreoshot/releases/tag/v1.3.23)**　贴图可以拖动边缘缩放。截图时按 <kbd>E</kbd> 进入编辑器，即可旋转、翻转或压缩图片，支持导出 PNG、JPEG、HEIC 和 TIFF。
 
 ## 安装与授权
 
-OreoShot 是一款原生 Mac 截图工具，需要搭载 **Apple 芯片** 且运行 **macOS 14 或更高版本** 的 Mac。双击 `OreoShot.app` 后，在菜单栏找到猫头图标。启动时不会弹出编辑器，也不占用 Dock。
+**下载安装**　安装包适用于搭载 **Apple M 系列芯片** 的 Mac。从 [GitHub Releases](https://github.com/akisaya/oreoshot/releases/latest) 下载 `OreoShot-版本号-macOS-arm64.zip`，解压后将 `OreoShot.app` 拖入「应用程序」，再双击打开。
 
-**下载安装**　在 [GitHub Releases 最新版本](https://github.com/akisaya/oreoshot/releases/latest) 下载 `OreoShot-版本号-macOS-arm64.zip`。解压后，把 `OreoShot.app` 拖入「应用程序」，再双击打开。
+OreoShot 常驻菜单栏，不占用 Dock。点击菜单栏的猫头图标即可截图、录屏或打开编辑器。
 
 **首次打开**　当前分发包未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认文件来自本仓库的 Release。确认信任后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 前往「系统设置 → 隐私与安全性」，找到 OreoShot，点击「仍要打开」并确认。无需安装证书或关闭系统安全保护。若系统提示文件已损坏或含有恶意软件，请停止安装。
 
@@ -57,7 +55,7 @@ open dist/OreoShot.app
 2. **画重点**　松开鼠标，在选区旁的工具栏里选工具。按 <kbd>A</kbd> 拖出箭头，按 <kbd>T</kbd> 点击画面输入文字，按回车确认文字。
 3. **复制、贴图或保存**　按 <kbd>Return</kbd> 复制，按 <kbd>P</kbd> 贴图，按 <kbd>S</kbd> 导出图片（默认 PNG），按 <kbd>E</kbd> 进入编辑器。按 <kbd>Esc</kbd> 或单击右键取消截图。
 
-**贴图**会浮在其他窗口上方。拖动中间换位置，拖动边缘或四角等比缩放。鼠标悬停在缩放区域时会显示小双箭头，按下拖动或移开鼠标后自动隐藏。也可以用滚轮或双指捏合调整大小。按住 <kbd>⌥</kbd> 滚动调整透明度。用完后，把鼠标移到贴图上按 <kbd>Esc</kbd> 即可关闭，无需先点击。
+**贴图**会浮在其他窗口上方。拖动中间换位置，拖动边缘或四角等比缩放，按住 <kbd>⌥</kbd> 滚动调整透明度。用完后，把指针移到贴图上按 <kbd>Esc</kbd> 即可关闭。[查看缩放手势、恢复大小与多张贴图管理](docs/shortcuts.md#桌面贴图)
 
 <details>
 <summary><strong>选区调整、窗口遮挡与贴图编辑</strong></summary>
@@ -76,8 +74,8 @@ open dist/OreoShot.app
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-dark.webp">
-    <img src="docs/images/editor-light.webp" width="860" alt="富士山标注示例。编辑器左上角是压缩、旋转与翻转，底部是标注工具，右下角有贴图、复制和导出。">
+    <source media="(prefers-color-scheme: dark)" srcset="site/images/editor-dark.webp">
+    <img src="site/images/editor-light.webp" width="860" alt="富士山标注示例。编辑器左上角是压缩、旋转与翻转，底部是标注工具，右下角有贴图、复制和导出。">
   </picture>
 </p>
 
@@ -93,8 +91,8 @@ open dist/OreoShot.app
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/compress-dark.webp">
-    <img src="docs/images/compress-light.webp" width="596" alt="图片压缩面板。示例选择 JPEG，尺寸 75%，质量 85%，输出 1254 × 706 像素，文件大小为 363 KB。">
+    <source media="(prefers-color-scheme: dark)" srcset="site/images/compress-dark.webp">
+    <img src="site/images/compress-light.webp" width="596" alt="图片压缩面板。示例选择 JPEG，尺寸 75%，质量 85%，输出 1254 × 706 像素，文件大小为 363 KB。">
   </picture>
   <br>
   <sub>这张图缩至 75% 后为 363 KB。默认保留原尺寸，JPEG 质量为 85%。</sub>
@@ -112,8 +110,8 @@ open dist/OreoShot.app
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/picker-dark.webp">
-    <img src="docs/images/picker-light.webp" width="352" alt="在富士山山顶取色，放大镜中央框出一个像素，下方显示色块、#F2BF90 和 RGB 242, 191, 144。">
+    <source media="(prefers-color-scheme: dark)" srcset="site/images/picker-dark.webp">
+    <img src="site/images/picker-light.webp" width="352" alt="在富士山山顶取色，放大镜中央框出一个像素，下方显示色块、#F2BF90 和 RGB 242, 191, 144。">
   </picture>
 </p>
 
@@ -122,6 +120,8 @@ open dist/OreoShot.app
 未授权屏幕录制时，OreoShot 会调用 macOS 系统取色器，仍可单击复制色值。
 
 ## 快捷键
+
+[**快捷键与贴图操作指南**](docs/shortcuts.md) · [截图选区](docs/shortcuts.md#截图选区) · [标注与裁切](docs/shortcuts.md#标注与裁切) · [编辑器](docs/shortcuts.md#编辑器) · [自定义快捷键](docs/shortcuts.md#自定义快捷键)
 
 | 默认键 | 全局操作 |
 | :--- | :--- |

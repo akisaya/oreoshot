@@ -2,7 +2,7 @@
 
 [Oreo.png](Oreo.png) 根据 Oreo 的照片重新设计。两片黑斑在额头中间留出一道白缝，画面左侧的黑斑停在耳根，右侧的黑斑向右下方延伸，在脸颊外缘收尖。粉色只留在耳朵内侧，圆白脸上保留双笑眼和小小的 W 形微笑。
 
-构建时 [Icon.swift](../Scripts/Icon.swift) 添加 macOS 图标的圆角和透明留白，并生成各尺寸的图标。README 使用其中 256 像素的[图标](../docs/images/oreoshot.png)。[菜单栏单色模板](../Sources/OreoShot/StatusIcon.swift) 在 20 × 18 点的画布上单独绘制，保留不对称的花纹、笑眼和外圈取景框。
+构建时 [Icon.swift](../Scripts/Icon.swift) 添加 macOS 图标的圆角和透明留白，并生成各尺寸的图标。README 使用其中 256 像素的[图标](../site/images/oreoshot.png)。[菜单栏单色模板](../Sources/OreoShot/StatusIcon.swift) 在 20 × 18 点的画布上单独绘制，保留不对称的花纹、笑眼和外圈取景框。
 
 ## 调整右侧黑斑的提示词
 
