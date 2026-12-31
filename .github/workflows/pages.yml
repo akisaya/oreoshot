@@ -24,6 +24,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Version the icon sprite and stylesheet by content
+        working-directory: site
+        run: |
+          # Keep the version before each SVG fragment so all icons share one request.
+          icons=$(git hash-object icons.svg)
+          styles=$(git hash-object style.css)
+          sed -e "s|icons\.svg#|icons.svg?v=${icons:0:12}#|g" \
+              -e "s|href=\"style\.css\"|href=\"style.css?v=${styles:0:12}\"|" index.html > index.tmp
+          mv index.tmp index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
