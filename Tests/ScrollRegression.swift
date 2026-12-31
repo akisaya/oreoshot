@@ -160,7 +160,10 @@ extension Regression {
         let driver = ScrollDriver(authorize: { true }, target: { _ in
             precondition(menu.window?.isVisible != true && menu.screen == nil)
             return target
-        }, post: { _ in steps += 1 })
+        }, post: { _, pid in
+            precondition(pid == target.pid)
+            steps += 1
+        })
         let automatic = ScrollCapture(region: region, target: target, mode: .automatic,
                                       transition: transition, driver: driver)
         precondition(steps == 0)
@@ -286,14 +289,18 @@ extension Regression {
     @MainActor static func testAutoScroll() async throws {
         let display = CaptureDisplay.connected.first!
         let region = display.region(CGRect(x: 70.5, y: 100.5, width: 230.5, height: 300))!
-        let target = CaptureWindow(id: 41, pid: 7, name: "Book", frame: display.frame)
+        let target = CaptureWindow(id: 41, pid: 7, name: "Book",
+                                   frame: region.placement.insetBy(dx: -22, dy: -16).offsetBy(dx: 11, dy: 6))
         var window: CaptureWindow? = target
         var allowed = false
         var events = [CGEvent]()
         let driver = ScrollDriver(authorize: { allowed }, target: { p in
             precondition(p == CGPoint(x: region.placement.midX, y: region.placement.midY))
             return window
-        }, post: { events.append($0) })
+        }, post: { event, pid in
+            precondition(pid == target.pid)
+            events.append(event)
+        })
         let capture = ScrollCapture(region: region, target: target, mode: .automatic, driver: driver)
         func update(_ height: Int, _ status: ScrollStatus) {
             capture.update(ScrollProgress(status: status, height: height, thumbnail: nil))
@@ -309,7 +316,10 @@ extension Regression {
         var requests = 0
         var manualEvents = [CGEvent]()
         let manualDriver = ScrollDriver(authorize: { requests += 1; return true }, target: { _ in target },
-                                        post: { manualEvents.append($0) })
+                                        post: { event, pid in
+            precondition(pid == target.pid)
+            manualEvents.append(event)
+        })
         let manual = ScrollCapture(region: region, target: target, mode: .manual, driver: manualDriver)
         manual.update(first)
         manual.update(ScrollProgress(status: .added, height: region.height + 30, thumbnail: nil))
@@ -317,6 +327,19 @@ extension Regression {
         manual.toggleAutomatic()
         try await wait { manualEvents.count == 1 }
         precondition(requests == 1 && manual.automatic == .running)
+        func checkLocalInput(_ event: CGEvent) {
+            let source = CGEventSource(event: event)!
+            let hardware: CGEventFilterMask = [.permitLocalMouseEvents, .permitLocalKeyboardEvents,
+                                               .permitSystemDefinedEvents]
+            precondition(event.type == .scrollWheel && source.localEventsSuppressionInterval == 0)
+            precondition(NSEvent(cgEvent: event)?.windowNumber == Int(target.id))
+            precondition(event.getIntegerValueField(.scrollWheelEventIsContinuous) == 1)
+            for state: CGEventSuppressionState in [.eventSuppressionStateSuppressionInterval,
+                                                    .eventSuppressionStateRemoteMouseDrag] {
+                precondition(source.getLocalEventsFilterDuringSuppressionState(state).isSuperset(of: hardware))
+            }
+        }
+        checkLocalInput(manualEvents[0])
         manual.toggleAutomatic()
         manual.update(ScrollProgress(status: .added, height: region.height + 60, thumbnail: nil))
         try await Task.sleep(for: .milliseconds(210))
@@ -340,8 +363,8 @@ extension Regression {
         update(region.height, .ready)
         precondition(capture.automatic == .running)
         try await wait { !events.isEmpty }
-        let origin = CGDisplayBounds(display.id).origin
-        let center = CGPoint(x: origin.x + region.sourceRect.midX, y: origin.y + region.sourceRect.midY)
+        let center = CGPoint(x: region.placement.midX - target.frame.minX,
+                             y: target.frame.maxY - region.placement.midY)
         precondition(events[0].location == center && events[0].flags.isEmpty)
         precondition(events[0].getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -50)
         try await Task.sleep(for: .milliseconds(250))
@@ -370,6 +393,8 @@ extension Regression {
         capture.stop(keep: false)
         try await Task.sleep(for: .milliseconds(80))
         precondition(capture.stopping && events.count == 4)
+        events.forEach(checkLocalInput)
+        print("PASS automatic scroll events leave mouse and keyboard input enabled across pauses and resumes")
         print("PASS downward-only first-frame start, consent, pacing, pause, window lock, end detection and cancellation")
     }
 }

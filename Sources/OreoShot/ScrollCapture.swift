@@ -136,11 +136,12 @@ final class ScrollCapture: ObservableObject {
         if automatic != .running { automatic = .running }
         scrollTask = Task { [weak self] in
             while let self, !Task.isCancelled, self.canFinish, let before = self.progress {
-                guard self.driver.target(point) == target, let event = ScrollDriver.downwardEvent(in: self.region) else {
+                guard self.driver.target(point) == target,
+                      let event = ScrollDriver.downwardEvent(in: self.region, target: target) else {
                     self.pause(.windowChanged)
                     return
                 }
-                self.driver.post(event)
+                self.driver.post(event, target.pid)
                 // Give smooth scrolling time to settle. Another step is safe
                 // only after the stitcher actually accepted new content.
                 for tick in 1...16 {
