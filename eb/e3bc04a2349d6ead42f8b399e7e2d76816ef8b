@@ -1,0 +1,34 @@
+site/style.css
+  s_5f669563d7fddf::t_da80da614f119b 275
+  s_5f669563d7fddf::t_eafd81bababa81 194,242,271-272,279,302-304,312
+site/index.html
+  s_5f669563d7fddf::t_bec86776a449d4 6-7,13,54,56,59,102,105,107-108,125-128,154,173,176-179,192,204-206,216
+  s_7791eab87b8ab9::t_133d1205b536a3 207
+  s_5f669563d7fddf::t_81b019b9a7f1ea 106,174-175
+site/icons.svg
+  s_5f669563d7fddf::t_bec86776a449d4 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "ebe3bc04a2349d6ead42f8b399e7e2d76816ef8b",
+  "prompts": {},
+  "sessions": {
+    "s_5f669563d7fddf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd34-3e66-77e3-a8d9-f65b6b2dbc7c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    },
+    "s_7791eab87b8ab9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd1c-5f3a-7f82-909b-b95af5d07c7e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
