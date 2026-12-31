@@ -1,0 +1,23 @@
+Sources/OreoShot/Application.swift
+  s_5f669563d7fddf::t_40f0999b0aafca 119,128-129,203,207,214
+docs/shortcuts.md
+  s_5f669563d7fddf::t_40f0999b0aafca 130,134
+README.md
+  s_5f669563d7fddf::t_40f0999b0aafca 73,153,177,215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "50971e1fb848967719faf8f1734b4795aa8d9757",
+  "prompts": {},
+  "sessions": {
+    "s_5f669563d7fddf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd34-3e66-77e3-a8d9-f65b6b2dbc7c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
