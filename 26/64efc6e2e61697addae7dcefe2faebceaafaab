@@ -1,0 +1,33 @@
+docs/index.html
+  s_dad4e99dea53cc::t_0f4f409bad4b99 7,13,54,102,106,111,123,126-129,162,169,190,209-210
+  s_dad4e99dea53cc::t_fa090d788ca5d0 99,109,112,189,191,212
+  s_dad4e99dea53cc::t_c2ebef61e09d7d 213
+docs/demo.js
+  s_dad4e99dea53cc::t_c2ebef61e09d7d 199,201,207-208,210-237,241-243,247-261
+README.md
+  s_dad4e99dea53cc::t_0f4f409bad4b99 12,18,21,24-25,75,80,89-91,93-99,101-102,104-106,144
+  s_dad4e99dea53cc::t_cb4c7c570ff00f 92,100,103
+docs/style.css
+  s_dad4e99dea53cc::t_c2ebef61e09d7d 138-146
+  s_dad4e99dea53cc::t_56f2aacc6d3641 147
+  s_dad4e99dea53cc::t_6bba72b8fcebae 136
+  s_dad4e99dea53cc::t_0f4f409bad4b99 177-178,270
+docs/icons.svg
+  s_dad4e99dea53cc::t_0f4f409bad4b99 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "2664efc6e2e61697addae7dcefe2faebceaafaab",
+  "prompts": {},
+  "sessions": {
+    "s_dad4e99dea53cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cacb-6844-7e00-af50-9ae099f2092b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
