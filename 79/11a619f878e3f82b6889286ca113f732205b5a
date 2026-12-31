@@ -1,0 +1,19 @@
+Sources/OreoShot/CaptureTools.swift
+  s_5f669563d7fddf::t_741306dc7950f0 26-45,177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "7911a619f878e3f82b6889286ca113f732205b5a",
+  "prompts": {},
+  "sessions": {
+    "s_5f669563d7fddf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd34-3e66-77e3-a8d9-f65b6b2dbc7c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
