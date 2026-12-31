@@ -1,0 +1,27 @@
+Sources/OreoShot/ScrollCapture.swift
+  s_5f669563d7fddf::t_3a9e5e01868d8d 139-140,144
+Sources/OreoShot/AutoScroll.swift
+  s_5f669563d7fddf::t_47f1f71b09e408 19,34,38-39,41-45,48-49,55,57-61
+  s_5f669563d7fddf::t_cc59435725791b 21-33
+  s_5f669563d7fddf::t_fc50e61a816549 46-47,50-54,56
+Tests/ScrollRegression.swift
+  s_5f669563d7fddf::t_a36339a916015d 163-166,292-293,300-303,319,335-336,366-367
+  s_5f669563d7fddf::t_fb4555b63ed536 320-322,332-333,337-338
+  s_5f669563d7fddf::t_29845e958450f9 330-331,334,339-342,396-397
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "efca45dd1f56c817348058c885ff467cc7e8f607",
+  "prompts": {},
+  "sessions": {
+    "s_5f669563d7fddf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd34-3e66-77e3-a8d9-f65b6b2dbc7c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
