@@ -116,7 +116,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let app = submenu("OreoShot")
         app.addItem(withTitle: "关于 OreoShot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        app.addItem(withTitle: "设置…", action: #selector(preferences), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "设置", action: #selector(preferences), keyEquivalent: ",").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "隐藏 OreoShot", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "退出 OreoShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -125,8 +125,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.delegate = self
         (NSApp as? CaptureMenuApplication)?.captureActions = [#selector(region), #selector(scroll), #selector(full)]
         file.addItem(withTitle: "区域截图", action: #selector(region), keyEquivalent: "").target = self
-        file.addItem(withTitle: "长截图…", action: #selector(scroll), keyEquivalent: "").target = self
-        file.addItem(withTitle: "录屏…", action: #selector(record), keyEquivalent: "").target = self
+        file.addItem(withTitle: "长截图", action: #selector(scroll), keyEquivalent: "").target = self
+        file.addItem(withTitle: "录屏", action: #selector(record), keyEquivalent: "").target = self
         file.addItem(withTitle: "全屏截图", action: #selector(full), keyEquivalent: "").target = self
         file.addItem(withTitle: "打开图片…", action: #selector(open), keyEquivalent: "o").target = self
         file.addItem(.separator())
@@ -200,18 +200,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         add("区域截图", #selector(region), key: .capture)
-        add("长截图…", #selector(scroll))
+        add("长截图", #selector(scroll))
         add("全屏截图", #selector(full))
         add("剪贴板贴图", #selector(pinClipboard), key: .pinClipboard)
         add("拾色器", #selector(pickColor), key: .pickColor)
-        add("录屏…", #selector(record))
+        add("录屏", #selector(record))
         if !studio.pins.isEmpty {
             add(studio.pinsHidden ? "显示全部贴图" : "隐藏全部贴图", #selector(togglePins), key: .togglePins)
             add("关闭全部贴图 (\(studio.pins.count))", #selector(closePins))
         }
         menu.addItem(.separator())
         add("打开编辑器", #selector(show))
-        add("设置…", #selector(preferences))
+        add("设置", #selector(preferences))
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 OreoShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
