@@ -1,0 +1,19 @@
+.github/workflows/pages.yml
+  s_7791eab87b8ab9::t_40a7b838a10f9f 19,22,30-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "189446fd4475e7d67eb1ce3a6d510d9e9cfc1b6c",
+  "prompts": {},
+  "sessions": {
+    "s_7791eab87b8ab9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd1c-5f3a-7f82-909b-b95af5d07c7e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
