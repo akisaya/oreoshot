@@ -5,6 +5,14 @@ import Combine
 
 enum Destination { case edit, pin, copy, save }
 
+extension CGRect {
+    // Global AppKit Y increases upwards. A shared edge belongs to the
+    // display or window whose top edge (first pixel row) is under the pointer.
+    func containsScreenPoint(_ point: CGPoint) -> Bool {
+        minX <= point.x && point.x < maxX && minY < point.y && point.y <= maxY
+    }
+}
+
 extension NSView {
     func registerCursor(_ cursor: NSCursor, in rect: CGRect) {
         // AppKit raises an exception for CGRect.null (its origin is infinite).
@@ -70,6 +78,40 @@ struct CaptureDisplay {
         let pixels = clipped.applying(toPixels).integral.intersection(bounds.applying(toPixels))
         return CaptureRegion(display: self, sourceRect: pixels.applying(toPixels.inverted()))
     }
+
+    static func snapshots(_ displays: [CaptureDisplay], cursor: Bool) async throws -> [CGDirectDisplayID: CGImage] {
+        guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
+        let content = try await displayContent(for: displays)
+        try Task.checkCancellation()
+        // Start all displays together and wait for every frame before showing any panel.
+        return try await withThrowingTaskGroup(of: (CGDirectDisplayID, CGImage).self) { group in
+            for display in displays {
+                guard let region = display.region(display.bounds) else { throw CaptureError.display }
+                let filter = try region.filter(in: content)
+                group.addTask {
+                    let image = try await SCScreenshotManager.captureImage(
+                        contentFilter: filter, configuration: region.configuration(cursor: cursor)
+                    )
+                    return (display.id, image)
+                }
+            }
+            var images = [CGDirectDisplayID: CGImage]()
+            for try await (id, image) in group { images[id] = image }
+            return images
+        }
+    }
+
+    // Display filters only need the displays and our own app/windows. Window
+    // hit testing already has a separate, ordered list from WindowServer.
+    private static func displayContent(for displays: [CaptureDisplay]) async throws -> SCShareableContent {
+        if #available(macOS 14.4, *),
+           let content = try? await SCShareableContent.currentProcess,
+           displays.allSatisfy({ display in content.displays.contains { $0.displayID == display.id } }) {
+            return content
+        }
+        try Task.checkCancellation()
+        return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    }
 }
 
 struct CaptureRegion {
@@ -86,6 +128,28 @@ struct CaptureRegion {
     var width: Int { Int((sourceRect.width * display.scale).rounded()) }
     var height: Int { Int((sourceRect.height * display.scale).rounded()) }
 
+    // The selection is already aligned to backing pixels, including half points on Retina.
+    func photo(from screen: CGImage) throws -> Photo {
+        let rect = sourceRect.applying(CGAffineTransform(scaleX: display.scale, y: display.scale))
+        if rect == CGRect(x: 0, y: 0, width: screen.width, height: screen.height) {
+            return Photo(screen)
+        }
+        // CGImage.cropping retains the entire display buffer. Give pins, the
+        // clipboard and history only the pixels inside the selected area.
+        guard let crop = screen.cropping(to: rect), crop.width == width, crop.height == height,
+              let space = screen.colorSpace,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw CaptureError.crop
+        }
+        context.interpolationQuality = .none
+        context.setBlendMode(.copy)
+        context.draw(crop, in: CGRect(origin: .zero, size: rect.size))
+        guard let image = context.makeImage() else { throw CaptureError.crop }
+        return Photo(image)
+    }
+
     func configuration(cursor: Bool) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
         if window == nil { config.sourceRect = sourceRect }
@@ -101,6 +165,10 @@ struct CaptureRegion {
 
     func filter() async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        return try filter(in: content)
+    }
+
+    fileprivate func filter(in content: SCShareableContent) throws -> SCContentFilter {
         if let window {
             guard let target = content.windows.first(where: {
                 $0.windowID == window.id && $0.owningApplication?.processID == window.pid
@@ -117,29 +185,6 @@ struct CaptureRegion {
         }
         return SCContentFilter(display: target, excludingApplications: own, exceptingWindows: [])
     }
-
-    // ScreenCaptureKit can resample a half-point source rect even when the
-    // output size matches its Retina pixels. Read whole points, then trim
-    // the extra edge pixels without changing placement or markup coordinates.
-    var screenshotRequest: (region: CaptureRegion, crop: CGRect?) {
-        guard window == nil, sourceRect != sourceRect.integral,
-              let padded = display.region(sourceRect.integral) else { return (self, nil) }
-        let local = sourceRect.offsetBy(dx: -padded.sourceRect.minX, dy: -padded.sourceRect.minY)
-        return (padded, local.applying(CGAffineTransform(scaleX: display.scale, y: display.scale)))
-    }
-
-    func capture(cursor: Bool) async throws -> CGImage {
-        let filter = try await filter()
-        let request = screenshotRequest
-        let image = try await SCScreenshotManager.captureImage(
-            contentFilter: filter, configuration: request.region.configuration(cursor: cursor)
-        )
-        guard let crop = request.crop else { return image }
-        guard let result = image.cropping(to: crop), result.width == width, result.height == height else {
-            throw CaptureError.crop
-        }
-        return result
-    }
 }
 
 enum CaptureError: LocalizedError {
@@ -155,7 +200,10 @@ enum CaptureError: LocalizedError {
 }
 
 final class OverlayPanel: NSPanel {
+    let selector: SelectorView
+
     init(display: CaptureDisplay, owner: CaptureSession) {
+        selector = SelectorView(display, owner: owner)
         super.init(contentRect: display.frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         animationBehavior = .none
@@ -168,7 +216,7 @@ final class OverlayPanel: NSPanel {
         acceptsMouseMovedEvents = true
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        contentView = SelectorView(display, owner: owner)
+        contentView = selector
         setFrame(display.frame, display: false, animate: false)
     }
 
@@ -186,42 +234,32 @@ enum CaptureOutcome {
 
 @MainActor
 final class CaptureSession {
-    typealias ReadImage = (CaptureRegion) async throws -> Photo
+    typealias ReadScreens = @MainActor ([CaptureDisplay]) async throws -> [CGDirectDisplayID: CGImage]
 
     private var panels = [OverlayPanel]()
     private weak var current: SelectorView?
     private var monitor: Any?
     private var displayObserver: NSObjectProtocol?
     private var completion: ((CaptureOutcome) -> Void)?
-    private var readImage: ReadImage?
-    private var captureTask: Task<Void, Never>?
-    private var pendingOutput: (action: Destination, edits: Markup, crop: CGRect?)?
-
+    private var readScreens: ReadScreens?
+    private var snapshotTask: Task<Void, Never>?
+    private let visibleWindows: @MainActor () -> [CaptureWindow]
     private(set) var windows = [CaptureWindow]()
-    var recording: RecordingFormat?
+    private(set) var recording: RecordingFormat?
 
-    func show(_ displays: [CaptureDisplay], windows: [CaptureWindow] = [], recording: RecordingFormat? = nil,
-              readImage: @escaping ReadImage,
-              then: @escaping (CaptureOutcome) -> Void) {
-        self.windows = windows
-        self.recording = recording
-        self.readImage = readImage
+    init(visibleWindows: @escaping @MainActor () -> [CaptureWindow] = { CaptureWindow.visible() }) {
+        self.visibleWindows = visibleWindows
+    }
+
+    func show(_ displays: [CaptureDisplay], recording: RecordingFormat? = nil,
+              readScreens: @escaping ReadScreens, then: @escaping (CaptureOutcome) -> Void) {
+        self.readScreens = readScreens
         completion = then
         displayObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.finish(nil) }
         }
-        for display in displays {
-            let panel = OverlayPanel(display: display, owner: self)
-            panel.orderFrontRegardless()
-            panels.append(panel)
-            if display.frame.contains(NSEvent.mouseLocation) {
-                current = panel.contentView as? SelectorView
-                panel.makeKey()
-            }
-        }
-        updateHover(at: NSEvent.mouseLocation)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved]) { [weak self] event in
             guard let self else { return event }
             if event.type == .mouseMoved {
@@ -230,18 +268,73 @@ final class CaptureSession {
             }
             return self.handleKey(event) ? nil : event
         }
+        prepare(displays, recording: recording)
+    }
+
+    func changeMode(_ format: RecordingFormat?) {
+        prepare(panels.map { $0.selector.screenInfo }, recording: format)
+    }
+
+    private func prepare(_ displays: [CaptureDisplay], recording format: RecordingFormat?) {
+        guard snapshotTask == nil, let readScreens else { return }
+        if let format {
+            preparePanels(displays)
+            present(recording: format, screens: [:])
+            return
+        }
+        snapshotTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            do {
+                // Start reading first. While ScreenCaptureKit is suspended, the
+                // main actor can build the panels without ordering them on screen.
+                async let setup: Void = self.preparePanels(displays)
+                let screens = try await readScreens(displays)
+                await setup
+                try Task.checkCancellation()
+                for display in displays {
+                    guard let image = screens[display.id], let area = display.region(display.bounds),
+                          image.width == area.width, image.height == area.height else { throw CaptureError.display }
+                }
+                self.snapshotTask = nil
+                self.present(recording: nil, screens: screens)
+            } catch {
+                if !Task.isCancelled { self.end(.failed(error)) }
+            }
+        }
+    }
+
+    private func preparePanels(_ displays: [CaptureDisplay]) {
+        guard !Task.isCancelled else { return }
+        windows = visibleWindows()
+        if panels.isEmpty { panels = displays.map { OverlayPanel(display: $0, owner: self) } }
+    }
+
+    private func present(recording: RecordingFormat?, screens: [CGDirectDisplayID: CGImage]) {
+        self.recording = recording
+        for panel in panels {
+            panel.selector.refreshSelectedWindow(in: windows)
+            panel.selector.setScreen(screens[panel.selector.screenInfo.id])
+            if !panel.isVisible {
+                panel.orderFrontRegardless()
+                if panel.frame.containsScreenPoint(NSEvent.mouseLocation) {
+                    current = panel.selector
+                    panel.makeKey()
+                }
+            }
+        }
+        updateHover(at: NSEvent.mouseLocation)
     }
 
     func updateHover(at global: CGPoint) {
-        guard !windows.isEmpty, current?.selection.isEmpty != false, pendingOutput == nil else { return }
-        let target = windows.first { $0.frame.contains(global) }
+        guard current?.selection.isEmpty != false, snapshotTask == nil else { return }
+        let target = windows.first { $0.frame.containsScreenPoint(global) }
         for panel in panels {
-            (panel.contentView as? SelectorView)?.hover = panel.frame.contains(global) ? target : nil
+            panel.selector.hover = panel.frame.containsScreenPoint(global) ? target : nil
         }
     }
 
     func startRecording() {
-        guard pendingOutput == nil, let recording, let region = current?.region,
+        guard snapshotTask == nil, let recording, let region = current?.region,
               current?.isAnnotating == false else { return }
         let size = recording.dimensions(region)
         guard size.width >= 16, size.height >= 16 else { NSSound.beep(); return }
@@ -249,7 +342,7 @@ final class CaptureSession {
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
-        if pendingOutput != nil {
+        if snapshotTask != nil {
             if event.keyCode == 53 { finish(nil) }
             return true
         }
@@ -293,7 +386,7 @@ final class CaptureSession {
         case 48: current?.toggleToolbar()
         case 51, 117: current?.markup.deleteSelection()
         case 49:
-            if let view = panels.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.contentView as? SelectorView,
+            if let view = panels.first(where: { $0.frame.containsScreenPoint(NSEvent.mouseLocation) })?.selector,
                activate(view), !view.isAnnotating {
                 view.selectAllArea()
             }
@@ -318,61 +411,32 @@ final class CaptureSession {
 
     @discardableResult
     func activate(_ view: SelectorView) -> Bool {
-        guard pendingOutput == nil else { return false }
+        guard completion != nil, snapshotTask == nil else { return false }
         if view !== current {
             guard current?.isAnnotating != true else { return false }
-            discardImage()
             current?.clear()
             current = view
         }
         return true
     }
 
-    func discardImage() {
-        captureTask?.cancel()
-        captureTask = nil
-        pendingOutput = nil
-    }
-
-    // Freeze a window on click or a manual region on first markup/output.
-    // All subsequent annotation and output use the same frame.
-    func freeze(_ view: SelectorView) {
-        guard let region = view.region, view === current, view.background == nil,
-              captureTask == nil, let readImage else { return }
-        captureTask = Task { [weak self, weak view] in
-            do {
-                try Task.checkCancellation()
-                let photo = try await readImage(region)
-                guard !Task.isCancelled, let self, let view, self.current === view else { return }
-                self.captureTask = nil
-                if let output = self.pendingOutput {
-                    if let crop = output.crop, crop != photo.extent, !output.edits.crop(to: crop, in: photo) {
-                        self.end(.failed(CaptureError.crop))
-                        return
-                    }
-                    let shot = Shot(region.window == nil ? "区域截图" : "窗口截图", photo: photo, edits: output.edits, placement: region.placement)
-                    self.end(.completed(shot, output.action))
-                } else {
-                    view.background = photo
-                    view.needsDisplay = true
-                    view.editor.canvas?.installBackground(photo)
-                }
-            } catch {
-                if !Task.isCancelled { self?.end(.failed(error)) }
-            }
+    // Window selection only determines the bounds. Every screenshot uses
+    // the same display pixels that were visible when selection began.
+    func photo(for view: SelectorView, region: CaptureRegion) -> Photo? {
+        if let canvas = view.editor.canvas { return canvas.original }
+        guard let screen = view.screen else { return nil }
+        do { return try region.photo(from: screen) }
+        catch {
+            end(.failed(error))
+            return nil
         }
     }
 
     func finish(_ action: Destination?) {
         guard let action else { end(.cancelled); return }
-        guard recording == nil, pendingOutput == nil, let view = current, let region = view.region else { return }
-        view.editor.canvas?.commitText()
-        guard let photo = view.background else {
-            pendingOutput = (action, Markup(copying: view.markup), view.editor.crop?.rect)
-            freeze(view)
-            return
-        }
-        if view.editor.crop != nil && !view.editor.applyCrop() { return }
+        guard recording == nil, snapshotTask == nil, let view = current, let region = view.region,
+              let photo = photo(for: view, region: region) else { return }
+        guard view.editor.prepareForOutput() else { return }
         let shot = Shot(region.window == nil ? "区域截图" : "窗口截图", photo: photo, edits: view.markup, placement: region.placement)
         end(.completed(shot, action))
     }
@@ -380,12 +444,17 @@ final class CaptureSession {
     private func end(_ outcome: CaptureOutcome) {
         guard let callback = completion else { return }
         completion = nil
-        discardImage()
-        readImage = nil
+        snapshotTask?.cancel()
+        snapshotTask = nil
+        readScreens = nil
+        recording = nil
         windows.removeAll()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver); self.displayObserver = nil }
-        panels.forEach { $0.close() }
+        for panel in panels {
+            panel.close()
+            panel.selector.setScreen(nil)
+        }
         panels.removeAll()
         current = nil
         callback(outcome)
@@ -393,7 +462,7 @@ final class CaptureSession {
 }
 
 final class SelectorView: NSView {
-    private let screenInfo: CaptureDisplay
+    fileprivate let screenInfo: CaptureDisplay
     var hover: CaptureWindow? {
         didSet { if hover != oldValue { needsDisplay = true } }
     }
@@ -406,7 +475,7 @@ final class SelectorView: NSView {
     private weak var owner: CaptureSession?
     let editor = Editor()
     private(set) var markup = Markup()
-    var background: Photo?
+    private(set) var screen: CGImage?
     var isAnnotating: Bool { editor.canvas != nil }
     private var observers = Set<AnyCancellable>()
     private var actionBar: NSView?
@@ -417,8 +486,7 @@ final class SelectorView: NSView {
     private var customPosition: CGPoint?
     private var toolbarHidden = false
     private(set) var selection = CGRect.zero
-    // The original region stays fixed for the entire capture. Cropping changes
-    // only the frozen canvas, never the region requested from ScreenCaptureKit.
+    // Cropping only moves the mask and canvas over the fixed display image.
     var visibleSelection: CGRect {
         guard let crop = markup.cropRect else { return selection }
         let scale = 1 / screenInfo.scale
@@ -459,6 +527,11 @@ final class SelectorView: NSView {
     private let overlay = SelectionOverlay()
     override var wantsUpdateLayer: Bool { true }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     private var corners: [CGPoint] {
         [CGPoint(x: selection.minX, y: selection.minY), CGPoint(x: selection.maxX, y: selection.minY),
          CGPoint(x: selection.maxX, y: selection.maxY), CGPoint(x: selection.minX, y: selection.maxY)]
@@ -472,8 +545,7 @@ final class SelectorView: NSView {
             let width = markup.croppedPhoto?.pixels.width ?? region.width
             let height = markup.croppedPhoto?.pixels.height ?? region.height
             overlay.update(in: layer, hole: visibleSelection, selected: true, adjustable: !isAnnotating,
-                           image: (markup.croppedPhoto ?? background)?.pixels,
-                           label: "\(source)\(width) × \(height)", scale: scale)
+                           label: "\(source)\(width) × \(height)", scale: scale, appearance: effectiveAppearance)
         } else {
             let title = owner?.recording == nil ? "截图" : "录屏"
             let hint = hover.map {
@@ -481,21 +553,33 @@ final class SelectorView: NSView {
             } ?? "单击选择窗口"
             let label = "\(title)    ·    \(hint)    ·    拖动框选    ·    空格 全屏    ·    Esc 取消"
             overlay.update(in: layer, hole: hover?.rect(on: screenInfo) ?? .zero, selected: false,
-                           adjustable: false, image: nil, label: label, scale: scale)
+                           adjustable: false, label: label, scale: scale, appearance: effectiveAppearance)
         }
     }
 
-    private func releaseWindow() {
-        if selectedWindow != nil {
-            owner?.discardImage()
-            selectedWindow = nil
-            background = nil
-            needsDisplay = true
+    func setScreen(_ image: CGImage?) {
+        screen = image
+        layer?.contents = image
+        needsDisplay = true
+        if !selection.isEmpty, window?.isVisible == true { showActions() }
+    }
+
+    // Only automatic selections follow a window across mode changes. If it
+    // left this display, require a new selection before anything can be sent.
+    fileprivate func refreshSelectedWindow(in windows: [CaptureWindow]) {
+        guard let previous = selectedWindow else { return }
+        guard let match = windows.first(where: { $0.id == previous.id && $0.pid == previous.pid }),
+              screenInfo.frame.contains(match.frame),
+              let region = screenInfo.region(match.rect(on: screenInfo)) else {
+            clear()
+            return
         }
+        selectedWindow = match
+        selection = region.sourceRect
     }
 
     func clear() {
-        releaseWindow()
+        selectedWindow = nil
         hover = nil
         selection = .zero
         customPosition = nil
@@ -555,7 +639,7 @@ final class SelectorView: NSView {
             selection = CGRect(origin: origin, size: initial.size)
         }
         if previous != selection {
-            releaseWindow()
+            selectedWindow = nil
             needsDisplay = true
         }
     }
@@ -568,7 +652,6 @@ final class SelectorView: NSView {
             // A clipped window has a different aspect ratio. Keep the selected visible area.
             if screenInfo.frame.contains(candidate.frame) {
                 selectedWindow = candidate
-                if owner?.recording == nil { owner?.freeze(self) }
             }
         }
         if selection.width < 2 || selection.height < 2 { clear() }
@@ -579,29 +662,22 @@ final class SelectorView: NSView {
         switch command {
         case .recordMode(let format):
             guard !isAnnotating, owner?.activate(self) == true else { return }
-            owner?.recording = format
-            if selectedWindow != nil {
-                owner?.discardImage()
-                background = nil
-                if format == nil { owner?.freeze(self) }
-            }
-            showActions()
+            owner?.changeMode(format)
         case .startRecording: owner?.startRecording()
         case .crop, .tool:
             guard owner?.recording == nil, editor.crop == nil, let region, owner?.activate(self) == true else { return }
             let fromSelection = !isAnnotating
             if !isAnnotating {
-                let canvas = DrawingView(region: region, markup: markup, editor: editor)
+                guard let photo = owner?.photo(for: self, region: region) else { return }
+                let canvas = DrawingView(region: region, photo: photo, markup: markup, editor: editor)
                 canvas.cropModeChanged = { [weak self] in self?.updateCrop() }
                 editor.canvas = canvas
-                if let background { canvas.installBackground(background) }
                 addSubview(canvas, positioned: .below, relativeTo: actionBar)
                 canvas.wantsLayer = true
                 // AppKit hosts the floating canvas directly, so the standalone
                 // editor's SwiftUI update cycle is not involved here.
                 markup.objectWillChange.sink { [weak canvas] _ in canvas?.needsDisplay = true }
                     .store(in: &observers)
-                owner?.freeze(self)
             }
             if case .tool(let tool) = command {
                 editor.choose(tool)
@@ -617,16 +693,14 @@ final class SelectorView: NSView {
             guard isAnnotating, owner?.activate(self) == true else { return }
             editor.canvas?.commitText()
             guard markup.marks.isEmpty, markup.cropRect == nil, editor.crop == nil else { return }
-            if selectedWindow == nil {
-                owner?.discardImage()
-                background = nil
-            }
             observers.removeAll()
             editor.canvas?.removeFromSuperview()
             editor.canvas = nil
             markup = Markup()
             actionBar?.removeFromSuperview()
             actionBar = nil
+            styleBar?.removeFromSuperview()
+            styleBar = nil
             showActions()
         case .undo:
             editor.canvas?.commitText()
@@ -657,7 +731,7 @@ final class SelectorView: NSView {
     }
 
     func toggleToolbar() {
-        guard actionBar != nil else { return }
+        guard !selection.isEmpty, actionBar != nil else { return }
         toolbarHidden.toggle()
         positionBars()
     }
@@ -689,7 +763,7 @@ final class SelectorView: NSView {
             actionBar = bar
         }
         if isAnnotating && styleBar == nil {
-            let bar = NSHostingView(rootView: CaptureStyles(editor: editor))
+            let bar = NSHostingView(rootView: CaptureStyles(editor: editor, markup: markup))
             addSubview(bar)
             styleBar = bar
         }
@@ -710,7 +784,7 @@ final class SelectorView: NSView {
         guard let bar = actionBar else { return }
         let size = bar.fittingSize
         let selection = visibleSelection
-        let styles = isAnnotating && !hasCropBar && editor.tool != .mosaic
+        let styles = isAnnotating && !hasCropBar
             && (editor.tool != .select || !markup.marks.isEmpty)
         let extraHeight = styles ? (styleBar?.fittingSize.height ?? 0) + 5 : 0
         let below = selection.maxY + 10

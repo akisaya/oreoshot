@@ -46,7 +46,7 @@ private struct CommandButton: View {
 }
 
 private struct IconButton: View {
-    let icon: String
+    let icon: ToolbarIcon
     let label: String
     var selected = false
     var size: CGFloat = 32
@@ -56,18 +56,12 @@ private struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if icon == Tool.text.info.symbol {
-                    Text("T").font(.system(size: 19, weight: .semibold, design: .serif))
-                } else {
-                    Image(systemName: icon).font(.system(size: fontSize, weight: .medium))
-                }
-            }
-            .frame(width: size, height: size)
-            .opacity(enabled ? 1 : 0.29)
+            icon.image(size: fontSize)
+                .frame(width: size, height: size)
+                .opacity(enabled ? 1 : 0.29)
         }
         .buttonStyle(ActionStyle(selected: selected))
-        .accessibilityLabel(label).help(label)
+        .accessibilityLabel(label).help(icon.help(label))
     }
 }
 
@@ -226,6 +220,8 @@ private struct ToolPalette: View {
     @LocalState private var widths = false
     @LocalState private var colors = false
     var body: some View {
+        let mosaic = editor.editingMosaic
+        let tight = compact && mosaic
         HStack(spacing: 1) {
             IconButton(icon: "crop", label: "裁切 (⌘K)", size: 31) { editor.beginCrop() }
             ForEach(Tool.allCases, id: \.self) { tool in
@@ -234,32 +230,24 @@ private struct ToolPalette: View {
                     editor.choose(tool)
                 }
             }
-            Divider().frame(height: 18).padding(.horizontal, 7)
+            Divider().frame(height: 18).padding(.horizontal, tight ? 3 : 7)
             if compact {
                 Button { colors.toggle() } label: {
-                    Circle().fill(Color(nsColor: editor.ink)).frame(width: 18, height: 18)
-                        .overlay(Circle().strokeBorder(edgeColor))
-                        .frame(width: 30, height: 30)
-                }.buttonStyle(ActionStyle()).help("标注颜色").accessibilityLabel("标注颜色")
+                    Circle().fill(Color(nsColor: editor.activeInk)).frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.22)))
+                        .frame(width: tight ? 25 : 30, height: 30)
+                }.buttonStyle(ActionStyle()).help(mosaic ? "纯色打码颜色" : "标注颜色")
+                    .accessibilityLabel(mosaic ? "纯色打码颜色" : "标注颜色")
                     .popover(isPresented: $colors, arrowEdge: .bottom) { swatches.padding(10) }
             } else { swatches }
-            Button { widths.toggle() } label: {
-                HStack(spacing: 5) {
-                    Capsule().frame(width: 20, height: editor.thickness)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
-                }.frame(width: 42, height: 30)
-            }.buttonStyle(ActionStyle()).help("线宽和文字大小")
-                .padding(.leading, 4)
-                .popover(isPresented: $widths, arrowEdge: .bottom) {
-                    HStack {
-                        ForEach([2, 4, 6, 8, 10], id: \.self) { size in
-                            Button { editor.changeWidth(CGFloat(size)); widths = false } label: {
-                                Circle().frame(width: CGFloat(size), height: CGFloat(size)).frame(width: 30, height: 30)
-                            }.buttonStyle(ActionStyle(selected: editor.thickness == CGFloat(size))).help("\(size) pt")
-                        }
-                    }.padding(10)
+            if mosaic {
+                MosaicPicker(editor: editor, sampleWidth: 24,
+                             buttonSize: CGSize(width: compact ? 34 : 36, height: 30)) {
+                    ActionStyle(selected: $0)
                 }
-            Divider().frame(height: 18).padding(.horizontal, 7)
+                .padding(.leading, compact ? 0 : 6)
+            } else { widthPicker }
+            Divider().frame(height: 18).padding(.horizontal, tight ? 3 : 7)
             IconButton(icon: "arrow.uturn.backward", label: "撤销 (⌘Z)") {
                 editor.canvas?.commitText()
                 shot.undo()
@@ -274,17 +262,36 @@ private struct ToolPalette: View {
         .shadow(color: .black.opacity(0.035), radius: 1.5, y: 1)
     }
 
+    private var widthPicker: some View {
+        Button { widths.toggle() } label: {
+            HStack(spacing: 5) {
+                Capsule().frame(width: 20, height: editor.thickness)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+            }.frame(width: 42, height: 30)
+        }.buttonStyle(ActionStyle()).help("线宽和文字大小")
+            .padding(.leading, 4)
+            .popover(isPresented: $widths, arrowEdge: .bottom) {
+                HStack {
+                    ForEach([2, 4, 6, 8, 10], id: \.self) { size in
+                        Button { editor.changeWidth(CGFloat(size)); widths = false } label: {
+                            Circle().frame(width: CGFloat(size), height: CGFloat(size)).frame(width: 30, height: 30)
+                        }.buttonStyle(ActionStyle(selected: editor.thickness == CGFloat(size))).help("\(size) pt")
+                    }
+                }.padding(10)
+            }
+    }
+
     private var swatches: some View {
         HStack(spacing: 4) {
             ForEach(Editor.inks.indices, id: \.self) { i in
-                let color = NSColor(rgb: Editor.inks[i])
+                let color = editor.swatch(at: i)
                 Button { editor.changeInk(color); colors = false } label: {
                     Circle().fill(Color(nsColor: color)).frame(width: 16, height: 16)
-                        .overlay(Circle().strokeBorder(.black.opacity(0.11)))
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.18)))
                         .frame(width: 22, height: 26)
                         .overlay {
-                            if editor.ink.isEqual(color) {
-                                Circle().stroke(i == 7 ? Color.gray : Color(nsColor: color), lineWidth: 1.6)
+                            if editor.isInkSelected(color) {
+                                Circle().stroke(i >= 6 ? Color.gray : Color(nsColor: color), lineWidth: 1.6)
                                     .frame(width: 21, height: 21)
                             }
                         }.contentShape(Rectangle())
@@ -474,7 +481,7 @@ final class SettingsPanel: NSPanel {
 
     func present() {
         let pointer = NSEvent.mouseLocation
-        if let target = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main,
+        if let target = NSScreen.screens.first(where: { $0.frame.containsScreenPoint(pointer) }) ?? NSScreen.main,
            !isVisible || screen != target || !isOnActiveSpace {
             let area = target.visibleFrame
             setFrameOrigin(NSPoint(x: (area.midX - frame.width / 2).rounded(),

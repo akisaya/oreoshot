@@ -5,19 +5,14 @@ import AppKit
 @MainActor
 final class SelectionOverlay {
     private let shades = (0..<4).map { _ in CALayer() }
-    private let frozen = CALayer()
     private let interior = CALayer()
     private let border = CALayer()
     private let handles = (0..<4).map { _ in CALayer() }
     private let badge = CALayer()
     private let text = CATextLayer()
     private let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-    private let tint = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 0.20)
 
     init() {
-        // Keep the same hit-test tint over live and frozen content so the
-        // selection doesn't brighten when the first tool is activated.
-        interior.backgroundColor = NSColor.black.withAlphaComponent(0.01).cgColor
         for handle in handles {
             handle.backgroundColor = NSColor.white.cgColor
             handle.cornerRadius = 4
@@ -35,12 +30,12 @@ final class SelectionOverlay {
     }
 
     func update(in root: CALayer, hole: CGRect, selected: Bool, adjustable: Bool,
-                image: CGImage?, label: String, scale: CGFloat) {
+                label: String, scale: CGFloat, appearance: NSAppearance) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if badge.superlayer !== root {
-            for (index, layer) in (shades + [frozen, interior, border] + handles + [badge]).enumerated() {
+            for (index, layer) in (shades + [interior, border] + handles + [badge]).enumerated() {
                 root.insertSublayer(layer, at: UInt32(index))
             }
         }
@@ -48,7 +43,11 @@ final class SelectionOverlay {
         let bounds = root.bounds
         let clipped = hole.intersection(bounds)
         let rect = clipped.isEmpty ? CGRect.zero : clipped
-        let color = selected ? tint.withAlphaComponent(0.228).cgColor : tint.cgColor
+        // Gray can disappear against dark app backgrounds. Black dims both
+        // light and dark content, with a little more contrast in Dark Mode.
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let opacity: CGFloat = selected ? (dark ? 0.58 : 0.48) : (dark ? 0.52 : 0.42)
+        let color = CGColor(gray: 0, alpha: opacity)
         let strips = [
             CGRect(x: 0, y: 0, width: bounds.width, height: rect.minY),
             CGRect(x: 0, y: rect.maxY, width: bounds.width, height: bounds.maxY - rect.maxY),
@@ -59,9 +58,10 @@ final class SelectionOverlay {
             shade.frame = frame
             shade.backgroundColor = color
         }
-        frozen.frame = rect
-        frozen.contentsScale = scale
-        frozen.contents = image
+        // A hovered window can fill the display. Dim it until confirmed, then
+        // keep only the minimal hit-test tint needed for live recording.
+        interior.isHidden = selected && root.contents != nil
+        interior.backgroundColor = CGColor(gray: 0, alpha: selected ? 0.01 : (dark ? 0.24 : 0.16))
         interior.frame = rect
         let width: CGFloat = selected ? 1.5 : 3
         border.isHidden = rect.isEmpty

@@ -138,11 +138,7 @@ final class PickerSession {
 
     func track(at point: CGPoint) {
         // A click after a keyboard nudge should keep the fine-tuned pixel.
-        // AppKit's global Y increases upward, so the top edge belongs to this screen.
-        guard point != lastPointer, let panel = panels.first(where: {
-            $0.frame.minX <= point.x && point.x < $0.frame.maxX &&
-            $0.frame.minY < point.y && point.y <= $0.frame.maxY
-        }) else { return }
+        guard point != lastPointer, let panel = panels.first(where: { $0.frame.containsScreenPoint(point) }) else { return }
         lastPointer = point
         if panel !== active {
             active?.hideTarget()

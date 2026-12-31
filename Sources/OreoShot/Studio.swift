@@ -393,35 +393,20 @@ final class Studio: ObservableObject {
             }
             do {
                 let cursor = showCursor
-                let readImage: CaptureSession.ReadImage = { region in
-                    guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
-                    return Photo(try await region.capture(cursor: cursor))
+                let readScreens: CaptureSession.ReadScreens = { displays in
+                    try await CaptureDisplay.snapshots(displays, cursor: cursor)
                 }
                 if full {
-                    guard let display = displays.first(where: { $0.frame.contains(pointer) }),
-                          let entire = display.region(display.bounds) else { throw CaptureError.display }
-                    let photo = try await readImage(entire)
-                    deliver(Shot("全屏截图", photo: photo, placement: entire.placement), to: .edit)
+                    guard let display = displays.first(where: { $0.frame.containsScreenPoint(pointer) }),
+                          let image = try await readScreens([display])[display.id] else { throw CaptureError.display }
+                    deliver(Shot("全屏截图", photo: Photo(image), placement: display.frame), to: .edit)
                     return
                 }
-                let visiblePins = pins.filter(\.isVisible)
-                visiblePins.forEach { $0.orderOut(nil) }
-                let outcome = await withCheckedContinuation { continuation in
-                    session.show(displays, windows: CaptureWindow.visible(), recording: record ? .defaultFormat : nil,
-                                 readImage: readImage) { continuation.resume(returning: $0) }
-                }
-                defer { visiblePins.forEach { $0.orderFrontRegardless() } }
-                switch outcome {
-                case .cancelled:
-                    if restore { show() }
-                case .failed(let error):
-                    throw error
-                case .record(let region, let format):
-                    guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
-                    try await recordClip(region, format: format)
-                    if restore { show() }
-                case .completed(let shot, let destination):
-                    deliver(shot, to: destination)
+                try await captureSelection(restoreEditor: restore) {
+                    await withCheckedContinuation { continuation in
+                        session.show(displays, recording: record ? .defaultFormat : nil,
+                                     readScreens: readScreens) { continuation.resume(returning: $0) }
+                    }
                 }
             } catch {
                 if restore { show() }
@@ -433,6 +418,30 @@ final class Studio: ObservableObject {
                     warn("未能完成捕捉", error.localizedDescription)
                 }
             }
+        }
+    }
+
+    func captureSelection(restoreEditor: Bool, select: () async -> CaptureOutcome) async throws {
+        let outcome: CaptureOutcome
+        do {
+            // Keep existing pins hidden through recording, then restore them
+            // before delivery so a new pin lands above every previous pin.
+            let visiblePins = pins.filter(\.isVisible)
+            visiblePins.forEach { $0.orderOut(nil) }
+            defer { visiblePins.forEach { $0.orderFrontRegardless() } }
+            outcome = await select()
+            if case .record(let region, let format) = outcome {
+                guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
+                try await recordClip(region, format: format)
+            }
+        }
+        switch outcome {
+        case .cancelled, .record:
+            if restoreEditor { show() }
+        case .failed(let error):
+            throw error
+        case .completed(let shot, let destination):
+            deliver(shot, to: destination)
         }
     }
 
@@ -525,9 +534,7 @@ final class Studio: ObservableObject {
     }
 
     func output(_ destination: Destination) {
-        if editor.crop != nil && !editor.applyCrop() { return }
-        editor.canvas?.commitText()
-        guard let shot = current else { return }
+        guard editor.prepareForOutput(), let shot = current else { return }
         guard let image = shot.photo.render(shot.marks) else {
             warn("无法生成图片", "图片过大或可用内存不足。")
             return
@@ -577,7 +584,7 @@ final class Studio: ObservableObject {
               NSApp.modalWindow == nil, window?.attachedSheet == nil else { return nil }
         // WindowServer hit testing includes other applications and respects window order.
         let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-        return pins.first { $0.windowNumber == number && $0.isVisible && $0.frame.contains(point) }
+        return pins.first { $0.windowNumber == number && $0.isVisible && $0.frame.containsScreenPoint(point) }
     }
 
     func refreshPinEscape() {

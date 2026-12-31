@@ -6,7 +6,8 @@ import ServiceManagement
 struct Regression {
     @MainActor
     static func main() async throws {
-        _ = NSApplication.shared
+        _ = CaptureMenuApplication.shared
+        await testCaptureMenu()
         let canvas = CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         canvas.setFillColor(NSColor.white.cgColor)
@@ -32,22 +33,23 @@ struct Regression {
         precondition(standard.region(rectInPoints)?.placement == CGRect(x: 10, y: -15, width: 30, height: 10))
         print("PASS exact ScreenCaptureKit source rectangles, 1x/2x output and multi-display coordinates")
 
-        // Every edge can independently land on a half point. Reconstruct the
-        // original pixels from the padded request without scaling or shifting.
+        // Every edge can independently land on a half point. The blue/white
+        // boundary must land on exactly the same pixel after cropping.
         for bits in 0..<16 {
             func half(_ mask: Int) -> CGFloat { bits & mask == 0 ? 0 : 0.5 }
             let rect = CGRect(between: CGPoint(x: 10 + half(1), y: 5 + half(2)),
                               and: CGPoint(x: 200 - half(4), y: 120 - half(8)))
             let region = display.region(rect)!
-            let request = region.screenshotRequest
-            let config = request.region.configuration(cursor: false)
-            precondition(config.sourceRect == rect.integral && config.width == 380 && config.height == 230)
-            precondition((request.crop == nil) == (bits == 0))
-            let crop = request.crop ?? CGRect(x: 0, y: 0, width: config.width, height: config.height)
-            precondition(crop == crop.integral && crop.width == CGFloat(region.width) && crop.height == CGFloat(region.height))
-            precondition(crop.offsetBy(dx: 20, dy: 10) == rect.applying(CGAffineTransform(scaleX: 2, y: 2)))
+            let crop = try region.photo(from: photo.pixels)
+            precondition(crop.size == CGSize(width: rect.width * 2, height: rect.height * 2))
+            let pixels = NSBitmapImageRep(cgImage: crop.pixels)
+            let boundary = 40 - Int(rect.minY * 2)
+            precondition(pixels.colorAt(x: 0, y: boundary - 1)!.usingColorSpace(.sRGB)!.redComponent < 0.1)
+            precondition(pixels.colorAt(x: region.width - 1, y: boundary)!.usingColorSpace(.sRGB)!.redComponent > 0.9)
+            precondition(region.placement.maxY == display.frame.maxY - rect.minY)
         }
-        precondition(standard.region(rectInPoints)!.screenshotRequest.crop == nil)
+        let entire = try full.photo(from: photo.pixels)
+        precondition(entire.pixels === photo.pixels)
         print("PASS all 16 Retina edge alignments preserve screenshot pixels and placement")
 
         let shot = Shot("test", photo: photo)
@@ -110,9 +112,11 @@ struct Regression {
         let example = studio.current!
         testCrop(photo: photo)
         await testInlineCrop(photo: example.photo)
+        await testMosaicOutput()
         try await testClipboard(photo: photo)
         await testColorPicker()
         await testColorLoupe()
+        await testFrozenDisplays(photo: photo)
         await testSelection(photo: example.photo)
         testTextEntry(photo: example.photo)
         testShortcuts()
@@ -141,10 +145,63 @@ struct Regression {
     }
 
     @MainActor
+    static func testCaptureMenu() async {
+        final class Menu: NSMenu {
+            var events = [String]()
+            override var highlightedItem: NSMenuItem? { items.first }
+            override func cancelTrackingWithoutAnimation() { events.append("closed") }
+            override func performActionForItem(at index: Int) { events.append("action \(index)") }
+        }
+        final class Item: NSMenuItem {
+            override func accessibilityFrame() -> NSRect { CGRect(x: -420, y: 50, width: 160, height: 24) }
+        }
+        let app = NSApp as! CaptureMenuApplication
+        let menu = Menu(title: "Test")
+        menu.autoenablesItems = false
+        let capture = NSSelectorFromString("testCapture")
+        let item = Item(title: "区域截图", action: capture, keyEquivalent: "")
+        menu.addItem(item)
+        app.captureActions = [capture]
+        defer { app.trackingMenu = nil; app.captureActions = [] }
+
+        // Exercise the filter without pumping the application event queue.
+        func release(x: CGFloat = -400, mode: RunLoop.Mode = .eventTracking, peek: Bool = false) -> Bool {
+            let event = NSEvent.mouseEvent(with: .leftMouseUp, location: CGPoint(x: x, y: 60),
+                                          modifierFlags: [], timestamp: 1, windowNumber: 0,
+                                          context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+            if peek {
+                precondition(app.filterMenuEvent(event, inMode: mode, dequeue: false) === event)
+            }
+            return app.filterMenuEvent(event, inMode: mode, dequeue: true) == nil
+        }
+        precondition(!release())
+        app.trackingMenu = menu
+        precondition(!release(x: -100) && !release(mode: .default))
+        item.action = NSSelectorFromString("otherAction")
+        precondition(!release())
+        item.action = capture
+        item.isEnabled = false
+        precondition(!release())
+        item.isEnabled = true
+        precondition(menu.events.isEmpty && release(peek: true) && menu.events == ["closed"])
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        precondition(menu.events == ["closed", "action 0"])
+        precondition(release())
+        menu.removeAllItems()
+        menu.addItem(withTitle: "重新打开", action: capture, keyEquivalent: "")
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        precondition(menu.events == ["closed", "action 0", "closed"])
+        print("PASS capture menu dismisses before one action, ignores stale items, disabled clicks and outside releases")
+    }
+
+    @MainActor
     static func testStartup(photo: Photo) {
         let studio = Studio()
         var presentations = 0
         studio.start { presentations += 1 }
+        let visible = NSApp.windows.filter(\.isVisible).map(\.windowNumber)
+        CaptureBar.warmUp()
+        precondition(NSApp.windows.filter(\.isVisible).map(\.windowNumber) == visible)
         precondition(presentations == 0 && studio.window == nil && studio.current == nil && studio.editor.canvas == nil)
         precondition(studio.settingsPanel == nil)
         studio.show()
@@ -332,12 +389,23 @@ struct Regression {
     }
 
     @MainActor
+    static func visiblePanel(on display: CaptureDisplay) async -> OverlayPanel {
+        for _ in 0..<200 {
+            if let panel = NSApp.windows.compactMap({ $0 as? OverlayPanel }).first(where: {
+                $0.isVisible && $0.frame == display.frame
+            }) { return panel }
+            await Task.yield()
+        }
+        fatalError("Missing display overlay")
+    }
+
+    @MainActor
     static func frozenLayer(in view: SelectorView) -> CALayer {
         view.updateLayer()
-        let pixels = (view.markup.croppedPhoto ?? view.background)!.pixels
-        let layers = view.layer!.sublayers!.filter { ($0.contents as AnyObject?) === pixels }
-        precondition(layers.count == 1 && layers[0].frame == view.visibleSelection)
-        return layers[0]
+        let layer = view.layer!
+        precondition(view.screen != nil && (layer.contents as AnyObject?) === view.screen)
+        precondition(layer.frame.size == view.bounds.size)
+        return layer
     }
 
     @MainActor
@@ -347,14 +415,13 @@ struct Regression {
         let display = CaptureDisplay(id: 7, frame: frame, scale: 2)
         var reads = 0
         var result: CaptureOutcome?
-        func start() -> SelectorView {
+        func start() async -> SelectorView {
             result = nil
-            session.show([display], readImage: { region in
+            session.show([display], readScreens: { _ in
                 reads += 1
-                return Photo(photo.pixels.cropping(to: CGRect(x: 0, y: 0, width: region.width, height: region.height))!)
+                return [display.id: photo.pixels.cropping(to: CGRect(x: 0, y: 0, width: 1672, height: 940))!]
             }) { result = $0 }
-            let panel = NSApp.windows.compactMap { $0 as? OverlayPanel }.first { $0.isVisible }!
-            let view = panel.contentView as! SelectorView
+            let view = await visiblePanel(on: display).selector
             session.activate(view)
             view.selectAllArea()
             return view
@@ -369,7 +436,7 @@ struct Regression {
             canvas.mouseDragged(with: event(.leftMouseDragged, 412, 268.5))
             canvas.mouseUp(with: event(.leftMouseUp, 412, 268.5))
         }
-        let view = start()
+        let view = await start()
         func key(_ string: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 1,
                 windowNumber: view.window!.windowNumber, context: nil, characters: string,
@@ -382,7 +449,6 @@ struct Regression {
         precondition(!view.isAnnotating && view.editor.crop == nil && result == nil)
         view.perform(.tool(.arrow))
         let canvas = view.editor.canvas!
-        for _ in 0..<200 where view.background == nil { await Task.yield() }
         let frozen = frozenLayer(in: view)
         let arrow = Mark(tool: .arrow, color: .green, width: 4, points: [CGPoint(x: 115, y: 92), CGPoint(x: 300, y: 240)])
         view.markup.put(arrow)
@@ -391,7 +457,7 @@ struct Regression {
         let expected = CGRect(x: 42.5, y: 21, width: 369.5, height: 247.5)
         key("\r", 36)
         precondition(result == nil && view.visibleSelection == expected && canvas.frame == expected)
-        precondition(canvas.photo?.size == CGSize(width: 739, height: 495) && canvas.scale == 0.5)
+        precondition(canvas.photo.size == CGSize(width: 739, height: 495) && canvas.scale == 0.5)
         precondition(frozenLayer(in: view) === frozen)
         precondition(view.markup.marks[0].start == CGPoint(x: 30, y: 50))
         key("z", 6, .command)
@@ -406,14 +472,187 @@ struct Regression {
         precondition(shot.marks[0].id == arrow.id && reads == 1)
         shot.undo()
         precondition(shot.photo.size == CGSize(width: 1672, height: 940) && shot.marks[0].start == arrow.start)
-        let quick = start()
+        let quick = await start()
         quick.perform(.crop)
         drag(quick.editor.canvas!)
         session.finish(.save)
-        for _ in 0..<200 where result == nil { await Task.yield() }
-        guard case .completed(let saved, .save) = result else { fatalError("Expected delayed crop") }
+        guard case .completed(let saved, .save) = result else { fatalError("Expected cropped output") }
         precondition(saved.photo.size == CGSize(width: 739, height: 495) && reads == 2)
         print("PASS inline Retina crop, cancel, keyboard confirmation, unchanged frozen source and early export")
+    }
+
+    @MainActor
+    static func testMosaicOutput() async {
+        // Alternating black and white stripes make it possible to distinguish
+        // actual masked pixels from a mark that is only present in the UI.
+        let context = CGContext(data: nil, width: 160, height: 96, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(NSColor.white.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 160, height: 96))
+        context.setFillColor(NSColor.black.cgColor)
+        for x in stride(from: 0, to: 160, by: 8) {
+            context.fill(CGRect(x: x, y: 0, width: 4, height: 96))
+        }
+        let pixels = context.makeImage()!
+        let display = CaptureDisplay(id: 9, frame: CGRect(x: -5000, y: 0, width: 160, height: 96), scale: 1)
+        let session = CaptureSession(visibleWindows: { [] })
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let studio = Studio(imagePasteboard: board)
+        func masked(_ image: NSBitmapImageRep, at x: Int) -> Bool {
+            let red = image.colorAt(x: x, y: 42)!.usingColorSpace(.sRGB)!.redComponent
+            return (0.15...0.85).contains(red)
+        }
+        func mouse(_ canvas: DrawingView, _ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+            let p = CGPoint(x: canvas.picture.minX + x * canvas.scale, y: canvas.picture.minY + y * canvas.scale)
+            return NSEvent.mouseEvent(with: type, location: canvas.convert(p, to: nil), modifierFlags: [],
+                                      timestamp: 1, windowNumber: canvas.window?.windowNumber ?? 0,
+                                      context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        for (key, destination) in [("c", Destination.copy), ("s", .save), ("p", .pin)] {
+            var result: CaptureOutcome?
+            session.show([display], readScreens: { _ in [display.id: pixels] }) { result = $0 }
+            let view = await visiblePanel(on: display).selector
+            session.activate(view)
+            view.selectAllArea()
+            view.perform(.tool(.mosaic))
+            let canvas = view.editor.canvas!
+            canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 10, 10))
+            canvas.mouseDragged(with: mouse(canvas, .leftMouseDragged, 60, 80))
+            let up = mouse(canvas, .leftMouseUp, 60, 80)
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 2,
+                                         windowNumber: view.window!.windowNumber, context: nil, characters: key,
+                                         charactersIgnoringModifiers: key, isARepeat: false, keyCode: 8)!
+            precondition(session.handleKey(event))
+            guard case .completed(let shot, let action) = result else { fatalError("Missing masked output") }
+            precondition(action == destination && shot.marks.count == 1)
+            precondition(masked(NSBitmapImageRep(cgImage: shot.photo.render(shot.marks)!), at: 17))
+            canvas.mouseUp(with: up)
+            view.markup.undo()
+            precondition(view.markup.marks.isEmpty && !view.markup.canUndo)
+            if action == .copy {
+                studio.deliver(shot, to: .copy)
+                for type in [NSPasteboard.PasteboardType.png, .tiff] {
+                    precondition(masked(NSBitmapImageRep(data: board.data(forType: type)!)!, at: 17))
+                }
+            }
+        }
+
+        // Move an existing mask in the standalone editor and copy mid-drag.
+        let entry = studio.recent[0]
+        let shot = await entry.load()!
+        studio.switchTo(shot)
+        let editor = studio.editor
+        let canvas = DrawingView(shot: shot, editor: editor)
+        editor.canvas = canvas
+        canvas.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        editor.choose(.select)
+        canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 30, 40))
+        canvas.mouseDragged(with: mouse(canvas, .leftMouseDragged, 94, 40))
+        studio.output(.copy)
+        canvas.mouseUp(with: mouse(canvas, .leftMouseUp, 94, 40))
+        let copy = NSBitmapImageRep(data: board.data(forType: .png)!)!
+        precondition(!masked(copy, at: 17) && masked(copy, at: 81) && shot.marks.count == 1)
+        print("PASS copy, pin and save commit the visible mosaic before mouse-up, including editor moves")
+
+        func checkThumbnail(_ first: Bool, _ second: Bool) {
+            let image = entry.thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+            let rep = NSBitmapImageRep(cgImage: image)
+            precondition(masked(rep, at: 17) == first && masked(rep, at: 81) == second)
+        }
+        checkThumbnail(true, false)
+        studio.syncCurrentHistory()
+        checkThumbnail(false, true)
+        shot.undo()
+        studio.syncCurrentHistory()
+        checkThumbnail(true, false)
+        shot.redo()
+        studio.syncCurrentHistory()
+        checkThumbnail(false, true)
+        shot.commit([])
+        studio.syncCurrentHistory()
+        checkThumbnail(false, false)
+        shot.undo()
+        studio.syncCurrentHistory()
+        let restored = await entry.load()!
+        precondition(restored.marks.count == 1 && !masked(NSBitmapImageRep(cgImage: restored.original.pixels), at: 81))
+        checkThumbnail(false, true)
+        print("PASS history thumbnails track mosaic edits, undo and redo while preserving an editable original")
+
+        func rgba(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> [Int] {
+            // Compare the encoded sRGB samples without a display profile conversion.
+            var pixel = [0, 0, 0, 255]
+            image.getPixel(&pixel, atX: x, y: y)
+            return pixel
+        }
+        let black = [0, 0, 0, 255], blue = [53, 137, 254, 255]
+        let plain = NSBitmapImageRep(cgImage: pixels)
+        var outcome: CaptureOutcome?
+        session.show([display], readScreens: { _ in [display.id: pixels] }) { outcome = $0 }
+        let view = await visiblePanel(on: display).selector
+        session.activate(view)
+        view.selectAllArea()
+        view.perform(.tool(.mosaic))
+        let inline = view.editor.canvas!
+        precondition(view.subviews.last?.isHidden == false && view.subviews.last !== inline)
+        precondition(view.editor.mosaicStyle == .pixelated)
+        view.editor.changeMosaic(.solid)
+        inline.mouseDown(with: mouse(inline, .leftMouseDown, 63.25, 79.25))
+        inline.mouseDragged(with: mouse(inline, .leftMouseDragged, 12.75, 10.75))
+        session.finish(.copy)
+        guard case .completed(let solid, .copy) = outcome else { fatalError("Missing solid mask") }
+        precondition(solid.marks.count == 1 && solid.marks[0].mosaicStyle == .solid)
+        studio.deliver(solid, to: .copy)
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            let copy = NSBitmapImageRep(data: board.data(forType: type)!)!
+            for y in 9...80 {
+                for x in 11...64 {
+                    let inside = (12...63).contains(x) && (10...79).contains(y)
+                    precondition(rgba(copy, x, y) == (inside ? black : rgba(plain, x, y)))
+                }
+            }
+        }
+        print("PASS solid masks cover every touched pixel in PNG and TIFF, including reverse fractional drags")
+
+        let saved = await studio.recent[0].load()!
+        studio.switchTo(saved)
+        canvas.reset(to: saved)
+        let drawingInk = editor.ink
+        editor.choose(.select)
+        canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 20, 25))
+        canvas.mouseUp(with: mouse(canvas, .leftMouseUp, 20, 25))
+        precondition(editor.editingMosaic && editor.mosaicStyle == .solid && editor.isInkSelected(editor.swatch(at: 6)))
+        editor.changeMosaic(.pixelated)
+        precondition(saved.marks.count == 1 && masked(NSBitmapImageRep(cgImage: saved.photo.render(saved.marks)!), at: 17))
+        editor.changeInk(editor.swatch(at: 4))
+        func rendered() -> NSBitmapImageRep { NSBitmapImageRep(cgImage: saved.photo.render(saved.marks)!) }
+        precondition(saved.marks.count == 1 && rgba(rendered(), 17, 42) == blue,
+                     "Unexpected color \(rgba(rendered(), 17, 42)) for \(saved.marks[0].color)")
+        saved.undo()
+        precondition(!editor.editingMosaic && masked(rendered(), at: 17))
+        saved.redo()
+        precondition(rgba(rendered(), 17, 42) == blue)
+        editor.choose(.arrow)
+        precondition(editor.activeInk == drawingInk)
+        editor.choose(.mosaic)
+        precondition(editor.mosaicStyle == .solid && editor.isInkSelected(editor.swatch(at: 4)))
+        editor.changeMosaic(.pixelated)
+        canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 35, 20))
+        canvas.mouseDragged(with: mouse(canvas, .leftMouseDragged, 100, 60))
+        canvas.mouseUp(with: mouse(canvas, .leftMouseUp, 100, 60))
+        precondition(saved.marks.count == 2 && saved.marks[1].mosaicStyle == .pixelated)
+        let overlap = rendered()
+        precondition(rgba(overlap, 47, 42) == blue && masked(overlap, at: 81))
+        precondition(saved.crop(to: CGRect(x: 20, y: 5, width: 90, height: 80), in: saved.photo))
+        let png = rendered().representation(using: .png, properties: [:])!
+        let cropped = NSBitmapImageRep(data: png)!
+        precondition(rgba(cropped, 27, 37) == blue && masked(cropped, at: 61))
+        studio.output(.pin)
+        let pinned = NSBitmapImageRep(cgImage: studio.pins[0].pixels)
+        precondition(rgba(pinned, 27, 37) == blue && masked(pinned, at: 61))
+        studio.closePins()
+        print("PASS solid mask selection, recoloring, undo, redo, separate ink, history, crop, pixelation overlap and pin")
     }
 
     @MainActor
@@ -598,6 +837,112 @@ struct Regression {
         print("PASS switching displays at 1x/2x, single-pixel arrow keys, Return, Escape and panel teardown")
     }
 
+    @MainActor
+    static func testFrozenDisplays(photo: Photo) async {
+        let left = CaptureDisplay(id: 10, frame: CGRect(x: -5000, y: 0, width: 400, height: 240), scale: 1)
+        let right = CaptureDisplay(id: 11, frame: CGRect(x: -4600, y: 60, width: 200, height: 120), scale: 2)
+        let session = CaptureSession(visibleWindows: { [] })
+        let alternate = photo.render([Mark(tool: .rectangle, color: .red, width: 8,
+                                           points: [CGPoint(x: 10, y: 10), CGPoint(x: 100, y: 60)])])!
+        var frames = [left.id: photo.pixels, right.id: alternate]
+        var reads = 0
+        var results = [CaptureOutcome]()
+        session.show([left, right], readScreens: { displays in
+            precondition(displays.map(\.id) == [left.id, right.id])
+            reads += 1
+            return frames
+        }) { results.append($0) }
+        let first = await visiblePanel(on: left).selector
+        let second = await visiblePanel(on: right).selector
+        precondition(reads == 1 && first.screen === photo.pixels && second.screen === alternate)
+        // The desktop changes while the user is deciding which screen to capture.
+        frames = [left.id: alternate, right.id: photo.pixels]
+        session.activate(first)
+        first.selectAllArea()
+        let preview = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 240, bitsPerSample: 8,
+                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                       colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let context = NSGraphicsContext(bitmapImageRep: preview)!.cgContext
+        context.translateBy(x: 0, y: 240)
+        context.scaleBy(x: 1, y: -1)
+        frozenLayer(in: first).render(in: context)
+        let top = preview.colorAt(x: 350, y: 15)!.usingColorSpace(.sRGB)!
+        let bottom = preview.colorAt(x: 350, y: 200)!.usingColorSpace(.sRGB)!
+        precondition(top.blueComponent > 0.9 && top.redComponent < 0.1 && bottom.redComponent > 0.9)
+        session.activate(second)
+        second.selectAllArea()
+        precondition(first.selection.isEmpty && first.screen === photo.pixels)
+        session.finish(.copy)
+        guard case .completed(let shot, .copy) = results.last else { fatalError("Missing frozen display") }
+        precondition(reads == 1 && shot.photo.pixels === alternate && shot.placement == right.frame)
+        precondition(first.screen == nil && second.screen == nil)
+        print("PASS both displays freeze before selection and retain their original pixels through display changes")
+
+        session.show([left, right], recording: .gif, readScreens: { _ in
+            reads += 1
+            return frames
+        }) { results.append($0) }
+        let live = await visiblePanel(on: left).selector
+        let other = await visiblePanel(on: right).selector
+        session.activate(live)
+        live.selectAllArea()
+        precondition(reads == 1 && live.screen == nil && other.screen == nil)
+        live.perform(.recordMode(nil))
+        for _ in 0..<200 where session.recording != nil { await Task.yield() }
+        precondition(reads == 2 && live.screen === alternate && other.screen === photo.pixels)
+        live.perform(.recordMode(.mp4))
+        precondition(live.screen == nil && other.screen == nil && live.layer?.contents == nil)
+        frames[left.id] = photo.pixels
+        live.perform(.recordMode(nil))
+        for _ in 0..<200 where session.recording != nil { await Task.yield() }
+        session.finish(.save)
+        guard case .completed(let saved, .save) = results.last else { fatalError("Missing new frame") }
+        precondition(reads == 3 && saved.photo.pixels === photo.pixels && saved.placement == left.frame)
+        print("PASS recording stays live and returning to screenshots refreshes all display frames")
+
+        var resume: CheckedContinuation<Void, Never>?
+        session.show([left], readScreens: { _ in
+            await withCheckedContinuation { resume = $0 }
+            return [left.id: alternate]
+        }) { results.append($0) }
+        for _ in 0..<200 where resume == nil { await Task.yield() }
+        precondition(!NSApp.windows.contains { $0 is OverlayPanel && $0.isVisible })
+        session.finish(nil)
+        resume!.resume()
+        await Task.yield()
+        guard case .cancelled = results.last else { fatalError("Missing early cancellation") }
+        session.show([left, right], readScreens: { _ in [left.id: alternate] }) { results.append($0) }
+        for _ in 0..<200 where results.count < 4 { await Task.yield() }
+        guard case .failed(CaptureError.display) = results.last else { fatalError("Missing display error") }
+        precondition(results.count == 4 && !NSApp.windows.contains { $0 is OverlayPanel && $0.isVisible })
+        print("PASS late and incomplete frames never open an overlay or produce a shot")
+
+        // Hold a read open while UI preparation runs. Cancelling it must not
+        // let its setup or late completion touch the next capture.
+        var events = [String]()
+        let overlap = CaptureSession(visibleWindows: { events.append("windows"); return [] })
+        var delayed: CheckedContinuation<Void, Never>?
+        var outcomes = [CaptureOutcome]()
+        overlap.show([left], readScreens: { _ in
+            events.append("read")
+            await withCheckedContinuation { delayed = $0 }
+            return [left.id: alternate]
+        }) { outcomes.append($0) }
+        for _ in 0..<200 where events.count < 2 { await Task.yield() }
+        precondition(events == ["read", "windows"] && delayed != nil)
+        precondition(!NSApp.windows.contains { $0 is OverlayPanel && $0.isVisible })
+        overlap.finish(nil)
+        overlap.show([right], readScreens: { _ in [right.id: photo.pixels] }) { outcomes.append($0) }
+        let newPanel = await visiblePanel(on: right)
+        delayed!.resume()
+        for _ in 0..<10 { await Task.yield() }
+        precondition(newPanel.isVisible && newPanel.selector.screen === photo.pixels && outcomes.count == 1)
+        precondition(!NSApp.windows.contains { $0 is OverlayPanel && $0.frame == left.frame && $0.isVisible })
+        overlap.finish(nil)
+        precondition(outcomes.count == 2 && !newPanel.isVisible)
+        print("PASS screen read starts before window lookup and cancelled preparation cannot disturb a later capture")
+    }
+
     // Exercise the real panel without taking a screenshot or requesting screen access.
     @MainActor
     static func testSelection(photo: Photo) async {
@@ -606,16 +951,18 @@ struct Regression {
         let frame = CGRect(x: offscreen, y: 0, width: 836, height: 470)
         let display = CaptureDisplay(id: 2, frame: frame, scale: 2)
         var results = [CaptureOutcome]()
-        var requests = [CGRect]()
-        func start() -> OverlayPanel {
-            session.show([display], readImage: { region in
-                requests.append(region.sourceRect)
-                let clip = region.sourceRect.applying(CGAffineTransform(scaleX: display.scale, y: display.scale))
-                return Photo(photo.pixels.cropping(to: clip)!)
+        let pixels = photo.pixels.cropping(to: CGRect(x: 0, y: 0, width: 1672, height: 940))!
+        var requests = [CGDirectDisplayID]()
+        func start() async -> OverlayPanel {
+            session.show([display], readScreens: { displays in
+                precondition(!NSApp.windows.contains { $0 is OverlayPanel && $0.isVisible })
+                requests += displays.map(\.id)
+                return [display.id: pixels]
             }) { results.append($0) }
-            return NSApp.windows.compactMap { $0 as? OverlayPanel }.first { $0.isVisible }!
+            return await visiblePanel(on: display)
         }
-        let window = start()
+        let window = await start()
+        precondition(requests == [display.id])
         let view = window.contentView as! SelectorView
         precondition(window.animationBehavior == .none && !window.isOpaque && !window.hasShadow)
         precondition(window.frame == frame && view.bounds == display.bounds)
@@ -623,24 +970,44 @@ struct Regression {
         let layer = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 836, pixelsHigh: 470, bitsPerSample: 8,
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        func drawOverlay() {
+        func drawOverlay(over background: NSColor? = nil) {
             let context = NSGraphicsContext(bitmapImageRep: layer)!.cgContext
             context.clear(view.bounds)
+            if let background {
+                context.setFillColor(background.cgColor)
+                context.fill(view.bounds)
+            }
             context.translateBy(x: 0, y: frame.height)
             context.scaleBy(x: 1, y: -1)
-            view.updateLayer()
-            view.layer!.render(in: context)
+            // Render the mask over transparency or a known desktop color.
+            let root = frozenLayer(in: view)
+            root.contents = nil
+            root.render(in: context)
+            root.contents = pixels
         }
+        func red(_ x: Int) -> CGFloat {
+            layer.colorAt(x: x, y: 180)!.usingColorSpace(.sRGB)!.redComponent
+        }
+        view.appearance = NSAppearance(named: .aqua)
         drawOverlay()
-        let initialAlpha = layer.colorAt(x: 150, y: 180)!.alphaComponent
-        precondition(abs(initialAlpha - 0.20) < 1.0 / 255)
+        let lightAlpha = layer.colorAt(x: 150, y: 180)!.alphaComponent
+        precondition((0.40...0.45).contains(lightAlpha))
         let target = CGRect(x: 60, y: 60, width: 445, height: 240)
         view.hover = CaptureWindow(id: 51, pid: 10, name: "Test", frame: display.region(target)!.placement)
+        drawOverlay(over: .white)
+        precondition((0.80...0.90).contains(red(150)) && (0.53...0.63).contains(red(700)))
+        view.appearance = NSAppearance(named: .darkAqua)
+        let dark = NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 1)
         drawOverlay()
-        precondition(layer.colorAt(x: 150, y: 180)!.alphaComponent < 0.02)
-        precondition(layer.colorAt(x: 700, y: 180)!.alphaComponent == initialAlpha)
+        let initialAlpha = layer.colorAt(x: 700, y: 180)!.alphaComponent
+        precondition(initialAlpha > lightAlpha + 0.08)
+        drawOverlay(over: dark)
+        precondition(red(700) < dark.redComponent * 0.55 && red(150) > red(700) + 0.03)
+        view.hover = CaptureWindow(id: 52, pid: 10, name: "Full", frame: frame)
+        drawOverlay(over: dark)
+        precondition((0.105...0.135).contains(red(150)) && red(700) == red(150))
         view.hover = nil
-        print("PASS gray overlay and window hover with clear interior, no animation or eager toolbar")
+        print("PASS light and dark mask contrast, including a hovered window filling the display")
         func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
             let point = view.convert(CGPoint(x: x, y: y), to: nil)
             return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 1,
@@ -670,17 +1037,19 @@ struct Regression {
         drag(CGPoint(x: 505, y: 300), CGPoint(x: 60, y: 60))
         precondition(view.selection == CGRect(x: 60, y: 60, width: 445, height: 240))
         drawOverlay()
-        precondition(layer.colorAt(x: 150, y: 180)!.alphaComponent < 0.02)
-        precondition((0.22...0.24).contains(layer.colorAt(x: 700, y: 180)!.alphaComponent))
+        precondition(layer.colorAt(x: 150, y: 180)!.alphaComponent == 0)
+        precondition(layer.colorAt(x: 700, y: 180)!.alphaComponent > initialAlpha)
+        drawOverlay(over: dark)
+        precondition(abs(red(150) - dark.redComponent) < 0.01 && red(700) < dark.redComponent * 0.5)
         let bar = view.subviews[0]
         precondition(!bar.isHidden && bar.frame.width > 260 && bar.frame.height >= 30 && view.bounds.contains(bar.frame))
         let overlayLayers = view.layer!.sublayers!
         drag(CGPoint(x: 100, y: 120), CGPoint(x: 130, y: 90))
         precondition(view.selection.origin == CGPoint(x: 90, y: 30))
         drawOverlay()
-        precondition(layer.colorAt(x: 72, y: 180)!.alphaComponent > 0.20)
-        precondition(layer.colorAt(x: 519, y: 180)!.alphaComponent < 0.02)
-        precondition(view.layer!.sublayers == overlayLayers && view.layer!.contents == nil)
+        precondition(layer.colorAt(x: 72, y: 180)!.alphaComponent > initialAlpha)
+        precondition(layer.colorAt(x: 519, y: 180)!.alphaComponent == 0)
+        precondition(view.layer!.sublayers == overlayLayers && (view.layer!.contents as AnyObject?) === pixels)
         print("PASS moving the mask reuses layers, clears the new interior and shades the old area")
         drag(CGPoint(x: 90, y: 30), CGPoint(x: 35, y: 70))
         precondition(view.selection == CGRect(x: 35, y: 70, width: 500, height: 200))
@@ -729,20 +1098,23 @@ struct Regression {
         drag(CGPoint(x: 100, y: 40), CGPoint(x: 300, y: 200))
         precondition(results.isEmpty)
         session.finish(.pin)
-        for _ in 0..<100 where results.isEmpty { await Task.yield() }
         guard case .completed(let quick, .pin) = results.first else { fatalError("Quick pin failed") }
         precondition(!window.isVisible && results.count == 1 && quick.marks.isEmpty)
-        precondition(requests == [CGRect(x: 100, y: 40, width: 200, height: 160)])
-        let cancelWindow = start()
+        precondition(requests == [display.id] && quick.photo.size == CGSize(width: 400, height: 320))
+        precondition(quick.placement == display.region(CGRect(x: 100, y: 40, width: 200, height: 160))!.placement)
+        let expected = pixels.cropping(to: CGRect(x: 200, y: 80, width: 400, height: 320))!
+        precondition(NSBitmapImageRep(cgImage: quick.photo.pixels).colorAt(x: 18, y: 20)
+                     == NSBitmapImageRep(cgImage: expected).colorAt(x: 18, y: 20))
+        let cancelWindow = await start()
         let cancelView = cancelWindow.contentView as! SelectorView
         session.activate(cancelView)
         cancelView.selectAllArea()
         session.finish(nil)
         guard case .cancelled = results.last else { fatalError("Expected cancellation") }
-        precondition(!cancelWindow.isVisible && results.count == 2 && requests.count == 1)
-        print("PASS quick pin reads the exact selection once, cancellation before markup reads no pixels")
+        precondition(!cancelWindow.isVisible && results.count == 2 && requests.count == 2 && cancelView.screen == nil)
+        print("PASS quick pin crops the startup frame and cancel releases it without output")
 
-        let overlay = start()
+        let overlay = await start()
         let selector = overlay.contentView as! SelectorView
         func mouse(_ target: NSView, _ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: target.convert(CGPoint(x: x, y: y), to: nil),
@@ -770,7 +1142,7 @@ struct Regression {
         precondition(canvas.frame == selected && canvas.picture == canvas.bounds && canvas.scale == 0.5)
         precondition(overlay.isVisible && overlay.contentView === selector)
         precondition(selector.hitTest(selector.convert(CGPoint(x: 300, y: 150), to: nil)) === canvas)
-        // The first stroke must work even before the asynchronous capture resolves.
+        // The first stroke uses the selected part of the frozen display immediately.
         canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 30, 25))
         canvas.mouseDragged(with: mouse(canvas, .leftMouseDragged, 100, 90))
         canvas.mouseUp(with: mouse(canvas, .leftMouseUp, 100, 90))
@@ -780,9 +1152,8 @@ struct Regression {
         precondition(key("z", flags: .command) && selector.markup.marks.isEmpty)
         precondition(key("z", flags: [.command, .shift]) && selector.markup.marks.count == 1)
         precondition(key("b") && selector.editor.tool == .pen)
-        for _ in 0..<100 where selector.background == nil { await Task.yield() }
-        precondition(selector.background?.size == CGSize(width: 880, height: 460))
-        precondition(requests.count == 2 && requests.last == selected)
+        precondition(canvas.original.size == CGSize(width: 880, height: 460))
+        precondition(requests.count == 3 && selector.screen === pixels)
         precondition(key("t"))
         canvas.mouseDown(with: mouse(canvas, .leftMouseDown, 135, 100))
         let input = canvas.subviews.compactMap { $0 as? NSTextField }.first!
@@ -798,26 +1169,25 @@ struct Regression {
         let plainPixel = NSBitmapImageRep(cgImage: annotated.photo.pixels).colorAt(x: 730, y: 412)!
         let renderedPixel = NSBitmapImageRep(cgImage: composed).colorAt(x: 730, y: 412)!
         precondition(abs(plainPixel.usingColorSpace(.sRGB)!.redComponent - renderedPixel.usingColorSpace(.sRGB)!.redComponent) < 0.03)
-        precondition(composed.width == 880 && requests.count == 2)
+        precondition(composed.width == 880 && requests.count == 3 && annotated.original === canvas.original)
         print("PASS inline Retina canvas, first stroke, shortcuts, text, undo, redo and one-image export")
 
-        let next = start()
+        let next = await start()
         let fullView = next.contentView as! SelectorView
         session.activate(fullView)
         fullView.selectAllArea()
         fullView.perform(.tool(.mosaic))
         fullView.perform(.adjust)
-        precondition(!fullView.isAnnotating && fullView.background == nil)
+        precondition(!fullView.isAnnotating && fullView.screen === pixels)
         fullView.perform(.tool(.rectangle))
         session.finish(.save)
         session.finish(.copy)
-        fullView.perform(.adjust)
-        for _ in 0..<100 where results.count < 4 { await Task.yield() }
-        guard case .completed(let saved, .save) = results.last else { fatalError("Pending output failed") }
+        guard case .completed(let saved, .save) = results.last else { fatalError("Full display save failed") }
+        precondition(saved.original.pixels === pixels && requests.count == 4)
         precondition(saved.placement == display.frame && results.count == 4 && !next.isVisible)
-        print("PASS readjustment cancels stale captures and early save waits for the current image")
+        print("PASS readjustment and immediate save retain the same full display frame")
 
-        let cancelled = start()
+        let cancelled = await start()
         let cancelledView = cancelled.contentView as! SelectorView
         session.activate(cancelledView)
         cancelledView.selectAllArea()
@@ -826,15 +1196,10 @@ struct Regression {
         await Task.yield()
         guard case .cancelled = results.last else { fatalError("Late image after cancel") }
         precondition(results.count == 5 && !cancelled.isVisible)
-        session.show([display], readImage: { _ in throw CaptureError.permission }) { results.append($0) }
-        let failWindow = NSApp.windows.compactMap { $0 as? OverlayPanel }.first { $0.isVisible }!
-        let failView = failWindow.contentView as! SelectorView
-        session.activate(failView)
-        failView.selectAllArea()
-        failView.perform(.tool(.arrow))
+        session.show([display], readScreens: { _ in throw CaptureError.permission }) { results.append($0) }
         for _ in 0..<100 where results.count < 6 { await Task.yield() }
         guard case .failed(CaptureError.permission) = results.last else { fatalError("Missing permission error") }
-        precondition(!failWindow.isVisible && results.count == 6)
+        precondition(results.count == 6 && !NSApp.windows.contains { $0 is OverlayPanel && $0.isVisible })
         print("PASS cancellation and permission failure close overlays without producing a shot")
     }
 
@@ -877,6 +1242,26 @@ struct Regression {
         type("", into: nearEdge)
         view.commitText()
         precondition(shot.marks.count == 1)
+        let label = click(CGPoint(x: view.picture.maxX - 2, y: view.picture.maxY - 2))
+        type("项目 12 月 31 日", into: label)
+        precondition(view.bounds.contains(label.frame))
+        view.commitText()
+        let edge = shot.marks.last!
+        precondition(shot.marks.count == 2 && photo.extent.contains(edge.bounds))
+        let rendered = NSBitmapImageRep(cgImage: photo.render([edge])!)
+        let original = NSBitmapImageRep(cgImage: photo.pixels)
+        var changed = false
+        for y in Int(edge.bounds.minY)..<Int(edge.bounds.maxY) {
+            for x in Int(edge.bounds.minX)..<Int(edge.bounds.maxX) {
+                let a = rendered.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                let b = original.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                if abs(a.redComponent - b.redComponent) > 0.2 { changed = true; break }
+            }
+            if changed { break }
+        }
+        precondition(changed)
+        shot.undo()
+        print("PASS text entered at the bottom-right edge remains fully visible in rendered pixels")
         editor.choose(.select)
         let existing = click(CGPoint(x: 161, y: 131), count: 2)
         type("山间的湖", into: existing)
@@ -1075,19 +1460,22 @@ struct Regression {
         let display = CaptureDisplay(id: 7, frame: screen, scale: 2)
         let target = CGRect(x: 90, y: 45, width: 490, height: 270)
         let front = CaptureWindow(id: 50, pid: 10, name: "Front", frame: display.region(target)!.placement)
-        let back = CaptureWindow(id: 51, pid: 11, name: "Back", frame: screen)
+        let covered = CGRect(x: 5, y: 5, width: 400, height: 210)
+        let back = CaptureWindow(id: 51, pid: 11, name: "Back", frame: display.region(covered)!.placement)
         let clipped = CaptureWindow(id: 52, pid: 12, name: "Clipped", frame: screen.offsetBy(dx: 750, dy: -45))
         precondition(clipped.rect(on: display) == CGRect(x: 750, y: 45, width: 86, height: 425))
-        let session = CaptureSession()
-        var reads = [CaptureRegion]()
+        var windows = [front, back]
+        let session = CaptureSession(visibleWindows: { windows })
+        let pixels = photo.pixels.cropping(to: CGRect(x: 0, y: 0, width: 1672, height: 940))!
+        var reads = 0
         var outcome: CaptureOutcome?
-        func open(_ mode: RecordingFormat?) -> SelectorView {
-            session.show([display], windows: [front, back], recording: mode, readImage: { region in
-                reads.append(region)
-                return Photo(photo.pixels.cropping(to: region.sourceRect.applying(CGAffineTransform(scaleX: 2, y: 2)))!)
+        func open(_ mode: RecordingFormat?) async -> SelectorView {
+            outcome = nil
+            session.show([display], recording: mode, readScreens: { _ in
+                reads += 1
+                return [display.id: pixels]
             }) { outcome = $0 }
-            let panel = NSApp.windows.compactMap { $0 as? OverlayPanel }.first(where: { $0.isVisible })!
-            return panel.contentView as! SelectorView
+            return await visiblePanel(on: display).selector
         }
         func drag(_ view: SelectorView, x: CGFloat = 140, y: CGFloat = 125, dx: CGFloat = 0, dy: CGFloat = 0) {
             func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
@@ -1099,21 +1487,20 @@ struct Regression {
             if dx != 0 || dy != 0 { view.mouseDragged(with: event(.leftMouseDragged, x + dx, y + dy)) }
             view.mouseUp(with: event(.leftMouseUp, x + dx, y + dy))
         }
-        let view = open(nil)
+        let view = await open(nil)
         session.updateHover(at: CGPoint(x: screen.minX + 10, y: screen.maxY - 10))
         precondition(view.hover == back && view.selection.isEmpty)
         session.updateHover(at: CGPoint(x: front.frame.midX, y: front.frame.midY))
-        precondition(view.hover == front && view.region == nil && reads.isEmpty)
+        precondition(view.hover == front && view.region == nil && reads == 1 && view.screen === pixels)
         drag(view, dx: 1, dy: -0.5)
         precondition(view.selection == target && view.region?.window == front)
-        for _ in 0..<200 where view.background == nil { await Task.yield() }
-        precondition(reads.count == 1 && reads[0].window == front && view.background?.size.width == 980)
+        precondition(reads == 1 && view.screen === pixels && view.region?.width == 980)
         precondition(view.region!.configuration(cursor: false).ignoreShadowsSingleWindow)
         let frozen = frozenLayer(in: view)
         for tool in Tool.allCases {
             view.perform(.tool(tool))
             precondition(view.isAnnotating && view.editor.canvas!.frame == target)
-            precondition(frozenLayer(in: view) === frozen && reads.count == 1)
+            precondition(frozenLayer(in: view) === frozen && reads == 1)
         }
         let canvas = view.editor.canvas!
         func drawMarkup() -> NSBitmapImageRep {
@@ -1137,11 +1524,17 @@ struct Regression {
         precondition(mosaic.colorAt(x: 110, y: 110)!.alphaComponent == 1)
         precondition(mosaic.colorAt(x: 250, y: 110)!.alphaComponent == 0)
         view.perform(.undo)
+        view.markup.put(Mark(tool: .mosaic, color: NSColor.black.withAlphaComponent(0.2), width: 5,
+                             points: [CGPoint(x: 80, y: 80), CGPoint(x: 200, y: 200)], mosaicStyle: .solid))
+        let solid = drawMarkup()
+        precondition(solid.colorAt(x: 110, y: 110)!.alphaComponent == 1)
+        precondition(solid.colorAt(x: 250, y: 110)!.alphaComponent == 0)
+        view.perform(.undo)
         view.perform(.adjust)
         precondition(frozenLayer(in: view) === frozen)
         print("PASS tool switching reuses the frozen layer and draws only markup above it")
         drag(view, dx: 12.5, dy: -3.5)
-        precondition(view.region?.window == nil && view.background == nil && view.selection.size == target.size)
+        precondition(view.region?.window == nil && view.screen === pixels && view.selection.size == target.size)
         view.clear()
         drag(view, dx: 85, dy: 60)
         precondition(view.region?.window == nil && view.selection == CGRect(x: 140, y: 125, width: 85, height: 60))
@@ -1149,8 +1542,8 @@ struct Regression {
         precondition(view.subviews.filter { !$0.isHidden }.count == 1)
         view.perform(.startRecording)
         guard case .record(let area, .gif) = outcome else { fatalError("Expected GIF region") }
-        precondition(area.window == nil && area.sourceRect == view.selection && reads.count == 1)
-        let other = open(.defaultFormat)
+        precondition(area.window == nil && area.sourceRect == view.selection && reads == 1)
+        let other = await open(.defaultFormat)
         drag(other)
         precondition(session.recording == .gif)
         other.perform(.recordMode(.mp4))
@@ -1158,30 +1551,113 @@ struct Regression {
         precondition(!other.isAnnotating)
         session.startRecording()
         guard case .record(let window, .mp4) = outcome else { fatalError("Expected window recording") }
-        precondition(window.window == front && window.sourceRect == target && reads.count == 1)
+        precondition(window.window == front && window.sourceRect == target && reads == 1)
         print("PASS hover z-order, click-to-window, window annotation, manual override and recording handoff")
-        let next = open(.defaultFormat)
+        let next = await open(.defaultFormat)
         drag(next)
         session.startRecording()
         guard case .record(_, .gif) = outcome else { fatalError("MP4 should only apply to one recording") }
         print("PASS default GIF for selection and direct recording, one-time MP4 override")
 
-        let windowView = open(nil)
+        let windowView = await open(nil)
         drag(windowView)
         windowView.perform(.crop)
         windowView.editor.crop?.begin(at: CGPoint(x: 40, y: 30), scale: 0.5)
         windowView.editor.crop?.update(to: CGPoint(x: 680, y: 410))
         windowView.editor.crop?.end()
-        // Confirm in the same event loop turn as window selection, before the pixels arrive.
-        windowView.editor.applyCrop()
-        for _ in 0..<200 where windowView.editor.crop != nil { await Task.yield() }
+        precondition(windowView.editor.applyCrop())
         let kept = CGRect(x: target.minX + 20, y: target.minY + 15, width: 320, height: 190)
         precondition(windowView.visibleSelection == kept && windowView.editor.canvas?.frame == kept)
         session.finish(.copy)
         guard case .completed(let cropped, .copy) = outcome else { fatalError("Expected a cropped window") }
         precondition(cropped.placement == display.region(kept)?.placement && cropped.photo.size == CGSize(width: 640, height: 380))
-        precondition(reads.count == 2 && reads.last?.window == front && reads.last?.sourceRect == target)
-        print("PASS crop a window while loading, preserving original content and offset on screen")
+        precondition(reads == 2 && cropped.title == "窗口截图")
+        print("PASS window crop uses the startup frame, preserving original content and offset on screen")
+
+        // Click on an exposed corner of the back window, then manually drag
+        // the same rectangle. The front window must be in both outputs.
+        let clicked = await open(nil)
+        drag(clicked, x: 10, y: 10)
+        precondition(clicked.region?.window == back && clicked.selection == covered)
+        session.finish(.copy)
+        guard case .completed(let automatic, .copy) = outcome else { fatalError("Missing window copy") }
+        let manual = await open(nil)
+        drag(manual, x: covered.minX, y: covered.minY, dx: covered.width, dy: covered.height)
+        precondition(manual.region?.window == nil && manual.selection == covered)
+        session.finish(.copy)
+        guard case .completed(let dragged, .copy) = outcome else { fatalError("Missing region copy") }
+        precondition(reads == 4 && automatic.placement == dragged.placement)
+        precondition(automatic.photo.pixels.dataProvider!.data! as Data == dragged.photo.pixels.dataProvider!.data! as Data)
+        let overlap = NSBitmapImageRep(cgImage: automatic.photo.pixels).colorAt(x: 300, y: 200)
+        precondition(overlap == NSBitmapImageRep(cgImage: pixels).colorAt(x: 310, y: 210))
+        print("PASS clicking an obscured window and dragging its bounds yield identical visible pixels")
+
+        let tracked = await open(nil)
+        drag(tracked)
+        let moved = CaptureWindow(id: front.id, pid: front.pid, name: front.name,
+                                  frame: display.region(CGRect(x: 480, y: 40, width: 300, height: 240))!.placement)
+        windows = [moved]
+        tracked.perform(.recordMode(.gif))
+        precondition(tracked.region?.window == moved && tracked.region?.placement == moved.frame)
+        let resized = CaptureWindow(id: front.id, pid: front.pid, name: front.name,
+                                    frame: display.region(CGRect(x: 40, y: 65, width: 320, height: 200))!.placement)
+        windows = [resized]
+        tracked.perform(.recordMode(nil))
+        for _ in 0..<200 where session.recording != nil { await Task.yield() }
+        precondition(tracked.region?.window == resized && tracked.selection == resized.rect(on: display))
+        session.finish(.copy)
+        guard case .completed(let refreshed, .copy) = outcome else { fatalError("Missing refreshed window") }
+        precondition(refreshed.placement == resized.frame && refreshed.photo.size == CGSize(width: 640, height: 400))
+
+        let reused = CaptureWindow(id: front.id, pid: front.pid + 1, name: "Other", frame: front.frame)
+        let departed = CaptureWindow(id: front.id, pid: front.pid, name: front.name, frame: screen.offsetBy(dx: 900, dy: 0))
+        for replacement in [[], [reused], [departed]] {
+            windows = [front]
+            let missing = await open(.gif)
+            drag(missing)
+            windows = replacement
+            missing.perform(.recordMode(nil))
+            for _ in 0..<200 where session.recording != nil { await Task.yield() }
+            session.finish(.copy)
+            precondition(missing.region == nil && outcome == nil && session.recording == nil)
+            session.finish(nil)
+        }
+        windows = [front]
+        let fixed = await open(.gif)
+        drag(fixed, dx: 155, dy: 90)
+        let areaBeforeSwitch = fixed.selection
+        windows = [moved]
+        fixed.perform(.recordMode(nil))
+        for _ in 0..<200 where session.recording != nil { await Task.yield() }
+        precondition(fixed.region?.window == nil && fixed.selection == areaBeforeSwitch && fixed.screen === pixels)
+        print("PASS mode changes follow moved windows, clear lost targets and preserve manual regions")
+
+        drag(fixed, x: 800, y: 430)
+        precondition(fixed.region == nil)
+        let tab = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                                   windowNumber: fixed.window!.windowNumber, context: nil, characters: "\t",
+                                   charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!
+        for _ in 0..<2 {
+            precondition(session.handleKey(tab) && fixed.subviews.allSatisfy(\.isHidden))
+        }
+        drag(fixed, dx: 140, dy: 80)
+        precondition(fixed.subviews.contains { !$0.isHidden })
+        session.finish(nil)
+        print("PASS Tab cannot reopen a toolbar after clearing the selection")
+
+        let fullWindow = CaptureWindow(id: 54, pid: 14, name: "Full", frame: screen)
+        windows = [fullWindow]
+        let hover = await open(nil)
+        let top = CGPoint(x: screen.midX, y: screen.maxY)
+        let above = screen.offsetBy(dx: 0, dy: screen.height)
+        precondition(screen.containsScreenPoint(top) && !above.containsScreenPoint(top))
+        precondition(!screen.containsScreenPoint(CGPoint(x: screen.maxX, y: screen.maxY)))
+        session.updateHover(at: top)
+        precondition(hover.hover == fullWindow)
+        session.updateHover(at: CGPoint(x: screen.midX, y: screen.minY))
+        precondition(hover.hover == nil)
+        session.finish(nil)
+        print("PASS the top pixel row belongs to exactly one display and highlights the window under it")
     }
 
     @MainActor
@@ -1223,6 +1699,30 @@ struct Regression {
         studio.dismissHoveredPin(at: point)
         precondition(studio.pins.isEmpty && !lower.isVisible)
         print("PASS hovered frontmost pin dismissal, small pins, hidden pins and settings protection")
+
+        studio.addPin(shot, pixels: photo.pixels)
+        let old = studio.pins[0]
+        try await waitForFront(old)
+        try await studio.captureSelection(restoreEditor: false) {
+            precondition(!old.isVisible)
+            return .cancelled
+        }
+        try await waitForFront(old)
+        studio.togglePins()
+        try await studio.captureSelection(restoreEditor: false) { .cancelled }
+        precondition(studio.pinsHidden && !old.isVisible)
+        studio.togglePins()
+        try await waitForFront(old)
+        try await studio.captureSelection(restoreEditor: false) {
+            precondition(!old.isVisible)
+            return .completed(Shot("New pin", photo: photo, placement: rect), .pin)
+        }
+        let latest = studio.pins.last!
+        precondition(studio.pins.count == 2 && old.isVisible && old.frame == latest.frame)
+        try await waitForFront(latest)
+        studio.dismissHoveredPin(at: point)
+        precondition(studio.pins.count == 1 && studio.pins.first === old)
+        print("PASS capture restores prior visibility and places a new pin above an overlapping old pin")
     }
 
     static func testClips() async throws {

@@ -15,7 +15,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var statusObserver: AnyCancellable?
 
     static func main() {
-        let app = NSApplication.shared
+        let app = CaptureMenuApplication.shared
         let delegate = Application()
         app.delegate = delegate
         // Match LSUIElement when running the executable outside its app bundle.
@@ -27,6 +27,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWindow.allowsAutomaticWindowTabbing = false
         studio.start { [weak self] in self?.presentEditor() }
         installMenus()
+        DispatchQueue.main.async { CaptureBar.warmUp() }
     }
 
     private func presentEditor() {
@@ -121,6 +122,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         app.addItem(withTitle: "退出 OreoShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu("文件")
+        file.delegate = self
+        (NSApp as? CaptureMenuApplication)?.captureActions = [#selector(region), #selector(full)]
         file.addItem(withTitle: "区域截图", action: #selector(region), keyEquivalent: "").target = self
         file.addItem(withTitle: "录屏…", action: #selector(record), keyEquivalent: "").target = self
         file.addItem(withTitle: "全屏截图", action: #selector(full), keyEquivalent: "").target = self
@@ -162,7 +165,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         status.menu = menu
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        (NSApp as? CaptureMenuApplication)?.trackingMenu = menu
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if let app = NSApp as? CaptureMenuApplication, app.trackingMenu === menu {
+            app.trackingMenu = nil
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === status?.menu else { return }
         menu.removeAllItems()
         func add(_ name: String, _ action: Selector, key: Shortcut? = nil) {
             let combo = key.flatMap(studio.activeShortcut)

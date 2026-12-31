@@ -10,6 +10,48 @@ extension Tool {
     var captureKey: String { self == .pen ? "B" : info.key }
 }
 
+extension ToolbarIcon {
+    @ViewBuilder
+    func image(size: CGFloat) -> some View {
+        switch self {
+        case .system(let name):
+            Image(systemName: name).font(.system(size: size, weight: .medium))
+        case .text:
+            Text("T").font(.system(size: size + 3, weight: .semibold, design: .serif))
+        case .mosaic:
+            PixelPattern().frame(width: 16, height: 16)
+        }
+    }
+
+    func help(_ label: String) -> String {
+        if case .mosaic = self { return label + " · 拖动框选要打码的区域" }
+        return label
+    }
+}
+
+// Keep the same 4 pt pixels in the square tool icon and the wider effect samples.
+private struct PixelPattern: View {
+    var body: some View {
+        Canvas { context, size in
+            let tones = [
+                1.00, 0.40, 0.75, 0.25,
+                0.55, 0.85, 0.22, 1.00,
+                0.90, 0.28, 1.00, 0.52,
+                0.36, 1.00, 0.58, 0.84
+            ]
+            let columns = Int(ceil(size.width / 4))
+            for row in 0..<4 {
+                for column in 0..<columns {
+                    context.opacity = tones[(row * 4 + column) % tones.count]
+                    let tile = CGRect(x: column * 4, y: row * 4, width: 4, height: 4)
+                    context.fill(Path(tile), with: .foreground)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+    }
+}
+
 private typealias HoverState = SwiftUI.State<Bool>
 
 private struct BarStyle: ButtonStyle {
@@ -72,6 +114,13 @@ struct CaptureBar: View {
     let command: (CaptureCommand) -> Void
     let move: (CGSize) -> Void
 
+    // Resolve SwiftUI layout and symbols once, without creating a window or
+    // requesting any screen content. The first mouse-up can then show the bar.
+    @MainActor static func warmUp() {
+        let bar = CaptureBar(editor: Editor(), markup: Markup(), command: { _ in }, move: { _ in })
+        _ = NSHostingView(rootView: bar).fittingSize
+    }
+
     private var separator: some View {
         Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 19).padding(.horizontal, 4)
     }
@@ -100,18 +149,12 @@ struct CaptureBar: View {
         }.barBackground()
     }
 
-    private func button(_ symbol: String, _ label: String, _ action: CaptureCommand, active: Bool = false) -> some View {
+    private func button(_ icon: ToolbarIcon, _ label: String, _ action: CaptureCommand, active: Bool = false) -> some View {
         Button { command(action) } label: {
-            Group {
-                if symbol == Tool.text.info.symbol {
-                    Text("T").font(.system(size: 18, weight: .semibold, design: .serif))
-                } else {
-                    Image(systemName: symbol).font(.system(size: 15, weight: .medium))
-                }
-            }.frame(width: 30, height: 30)
+            icon.image(size: 15).frame(width: 30, height: 30)
         }
         .buttonStyle(BarStyle(active: active))
-        .accessibilityLabel(label).help(label)
+        .accessibilityLabel(label).help(icon.help(label))
     }
 }
 
@@ -152,31 +195,73 @@ struct RecordBar: View {
     }
 }
 
+struct MosaicPicker<Style: ButtonStyle>: View {
+    @ObservedObject var editor: Editor
+    let sampleWidth: CGFloat
+    let buttonSize: CGSize
+    let buttonStyle: (Bool) -> Style
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(MosaicStyle.allCases, id: \.self) { style in
+                let selected = editor.mosaicStyle == style
+                let label = style.rawValue + "打码"
+                Button { editor.changeMosaic(style) } label: {
+                    Group {
+                        switch style {
+                        case .pixelated:
+                            PixelPattern()
+                        case .solid:
+                            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: editor.mosaicInk))
+                                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.primary.opacity(0.3)))
+                        }
+                    }
+                    .frame(width: sampleWidth, height: 16)
+                    .frame(width: buttonSize.width, height: buttonSize.height)
+                }
+                .buttonStyle(buttonStyle(selected))
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(style == .pixelated ? "像素打码 · 将框选区域像素化" : "纯色打码 · 用不透明的颜色覆盖框选区域")
+            }
+        }
+    }
+}
+
 struct CaptureStyles: View {
     @ObservedObject var editor: Editor
+    // The selection can change without a tool change (V, undo or delete).
+    @ObservedObject var markup: Markup
     var body: some View {
         HStack(spacing: 3) {
-            ForEach([2, 4, 6, 8, 10], id: \.self) { width in
-                Button { editor.changeWidth(CGFloat(width)) } label: {
-                    Circle().frame(width: CGFloat(width), height: CGFloat(width)).frame(width: 24, height: 24)
-                }
-                .buttonStyle(BarStyle(active: editor.thickness == CGFloat(width)))
-                .help("线宽和字号 · \(width) pt").accessibilityLabel("线宽 \(width) pt")
-            }
-            Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 16).padding(.horizontal, 5)
             ForEach(Editor.inks.indices, id: \.self) { i in
-                let color = NSColor(rgb: Editor.inks[i])
+                let color = editor.swatch(at: i)
                 Button { editor.changeInk(color) } label: {
                     Circle().fill(Color(nsColor: color)).frame(width: 15, height: 15)
                         .overlay(Circle().strokeBorder(.white.opacity(0.3)))
                         .frame(width: 24, height: 24)
                         .overlay {
-                            if editor.ink.isEqual(color) {
+                            if editor.isInkSelected(color) {
                                 Circle().stroke(.white, lineWidth: 1.5).frame(width: 20, height: 20)
                             }
                         }
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).help(Editor.inkNames[i]).accessibilityLabel(Editor.inkNames[i])
+            }
+            Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 16).padding(.horizontal, 5)
+            if editor.editingMosaic {
+                // Match the width of the five line weights so the floating bar stays put.
+                MosaicPicker(editor: editor, sampleWidth: 48, buttonSize: CGSize(width: 64, height: 24)) {
+                    BarStyle(active: $0)
+                }
+            } else {
+                ForEach([2, 4, 6, 8, 10], id: \.self) { width in
+                    Button { editor.changeWidth(CGFloat(width)) } label: {
+                        Circle().frame(width: CGFloat(width), height: CGFloat(width)).frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(BarStyle(active: editor.thickness == CGFloat(width)))
+                    .help("线宽和字号 · \(width) pt").accessibilityLabel("线宽 \(width) pt")
+                }
             }
         }.barBackground()
     }

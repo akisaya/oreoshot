@@ -77,7 +77,7 @@ final class ScreenColorPicker {
 
     private func showConfirmation(_ value: PickedColor, copied: Bool) {
         let pointer = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main else { return }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.containsScreenPoint(pointer) }) ?? NSScreen.main else { return }
         let host = NSHostingView(rootView: HStack(spacing: 9) {
             RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: value.color))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: PickerPalette.border)))

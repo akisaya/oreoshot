@@ -44,7 +44,6 @@ final class RecentImage: Identifiable {
     let originalBytes: Int
     private let placement: CGRect?
     private var snapshot: Markup.Snapshot
-    private var cropRect: CGRect?
     private(set) var dimensions: String
     private(set) var thumbnail: NSImage
     private(set) weak var pendingPNG: PNGEncoding?
@@ -55,9 +54,8 @@ final class RecentImage: Identifiable {
         title = shot.title
         placement = shot.originalPlacement
         snapshot = shot.snapshot
-        cropRect = shot.cropRect
         dimensions = shot.photo.dimensions
-        thumbnail = Self.preview(shot.photo.pixels)
+        thumbnail = Self.preview(shot)
         let pixels = shot.original.pixels
         originalBytes = pixels.bytesPerRow * pixels.height
         let encoding = PNGEncoding(pixels)
@@ -73,11 +71,11 @@ final class RecentImage: Identifiable {
     }
 
     func update(from shot: Shot) {
+        let previous = snapshot.revisionID
         snapshot = shot.snapshot
-        if cropRect != shot.cropRect {
-            cropRect = shot.cropRect
+        if previous != snapshot.revisionID {
             dimensions = shot.photo.dimensions
-            thumbnail = Self.preview(shot.photo.pixels)
+            thumbnail = Self.preview(shot)
         }
     }
 
@@ -88,19 +86,9 @@ final class RecentImage: Identifiable {
         return Shot(id: id, title: title, original: Photo(pixels), placement: placement, snapshot: snapshot)
     }
 
-    // NSImage(cgImage:size:) alone would keep the full resolution backing.
-    private static func preview(_ pixels: CGImage) -> NSImage {
-        let scale = min(1, 160 / CGFloat(max(pixels.width, pixels.height)))
-        let w = max(1, Int(CGFloat(pixels.width) * scale))
-        let h = max(1, Int(CGFloat(pixels.height) * scale))
-        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return NSImage(size: NSSize(width: w, height: h)) }
-        context.interpolationQuality = .low
-        context.draw(pixels, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let size = NSSize(width: w, height: h)
-        guard let image = context.makeImage() else { return NSImage(size: size) }
-        return NSImage(cgImage: image, size: size)
+    private static func preview(_ shot: Shot) -> NSImage {
+        // Never fall back to showing unmarked pixels if rendering fails.
+        guard let image = shot.photo.render(shot.marks, maxDimension: 160) else { return NSImage(size: .zero) }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

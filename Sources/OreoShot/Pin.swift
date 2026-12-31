@@ -16,7 +16,7 @@ final class PinWindow: NSPanel, Identifiable {
         self.pixels = pixels
         let screens = NSScreen.screens
         let pointer = NSEvent.mouseLocation
-        let screen = screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main!
+        let screen = screens.first(where: { $0.frame.containsScreenPoint(pointer) }) ?? NSScreen.main!
         let visible = screen.visibleFrame
         let origin = shot.placement.flatMap { place in screens.contains { $0.frame.intersects(place) } ? place : nil }
         let ratio = min(1 / screen.backingScaleFactor, visible.width * 0.64 / CGFloat(pixels.width),

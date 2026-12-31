@@ -22,10 +22,16 @@ extension CGPoint {
     }
 }
 
+enum ToolbarIcon: ExpressibleByStringLiteral {
+    case system(String), text, mosaic
+
+    init(stringLiteral value: String) { self = .system(value) }
+}
+
 enum Tool: String, CaseIterable {
     case select, rectangle, ellipse, arrow, pen, highlighter, text, badge, mosaic
 
-    var info: (symbol: String, title: String, key: String) {
+    var info: (symbol: ToolbarIcon, title: String, key: String) {
         switch self {
         case .select: return ("cursorarrow", "选择与移动", "V")
         case .rectangle: return ("rectangle", "矩形", "R")
@@ -33,11 +39,16 @@ enum Tool: String, CaseIterable {
         case .arrow: return ("arrow.up.right", "箭头", "A")
         case .pen: return ("pencil.tip", "画笔", "P")
         case .highlighter: return ("highlighter", "荧光笔", "H")
-        case .text: return ("textformat.size", "文字", "T")
+        case .text: return (.text, "文字", "T")
         case .badge: return ("1.circle", "序号", "N")
-        case .mosaic: return ("square.grid.3x3.fill", "马赛克", "M")
+        case .mosaic: return (.mosaic, "马赛克", "M")
         }
     }
+}
+
+enum MosaicStyle: String, CaseIterable {
+    case pixelated = "像素"
+    case solid = "纯色"
 }
 
 struct Mark: Identifiable {
@@ -47,6 +58,7 @@ struct Mark: Identifiable {
     var width: CGFloat
     var points: [CGPoint]
     var text = ""
+    var mosaicStyle: MosaicStyle = .pixelated
     var fontSize: CGFloat { max(10, width * 6.5) }
     var start: CGPoint { points[0] }
     var end: CGPoint { points.last! }
@@ -99,7 +111,7 @@ struct Mark: Identifiable {
         return moved
     }
 
-    func draw(on photo: Photo?) {
+    func draw(on photo: Photo, protectedAreas: [CGRect]) {
         let context = NSGraphicsContext.current!.cgContext
         context.saveGState()
         defer { context.restoreGState() }
@@ -154,13 +166,20 @@ struct Mark: Identifiable {
             let size = (text as NSString).size(withAttributes: style)
             (text as NSString).draw(at: CGPoint(x: start.x - size.width/2, y: start.y - size.height/2), withAttributes: style)
         case .mosaic:
-            guard let photo else {
-                // A stroke can begin while the initial region image is still in flight.
-                context.setFillColor(NSColor.secondaryLabelColor.cgColor)
-                context.fill(bounds)
+            if mosaicStyle == .solid {
+                // Cover every touched source pixel, including fractional drag edges.
+                color.withAlphaComponent(1).setFill()
+                context.fill(bounds.integral)
                 return
             }
             context.clip(to: bounds)
+            // Pixelation samples the original. Never restore those pixels over
+            // a solid mask, even when a later pixelated patch overlaps it.
+            for area in protectedAreas where area.intersects(bounds) {
+                context.addRect(bounds)
+                context.addRect(area)
+                context.clip(using: .evenOdd)
+            }
             NSGraphicsContext.current?.imageInterpolation = .none
             photo.pixelated.draw(in: photo.extent, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
         }
@@ -223,18 +242,33 @@ final class Photo {
 
     func draw(_ marks: [Mark]) {
         image.draw(in: extent, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        for mark in marks { mark.draw(on: self) }
+        drawMarks(marks)
     }
 
-    func render(_ marks: [Mark]) -> CGImage? {
-        if marks.isEmpty { return pixels }
-        guard let ctx = CGContext(data: nil, width: pixels.width, height: pixels.height, bitsPerComponent: 8, bytesPerRow: 0,
+    func drawMarks(_ marks: [Mark]) {
+        var protectedAreas = [CGRect]()
+        for mark in marks {
+            mark.draw(on: self, protectedAreas: protectedAreas)
+            if mark.tool == .mosaic && mark.mosaicStyle == .solid {
+                protectedAreas.append(mark.bounds.integral)
+            }
+        }
+    }
+
+    func render(_ marks: [Mark], maxDimension: Int? = nil) -> CGImage? {
+        if marks.isEmpty && maxDimension == nil { return pixels }
+        // Render thumbnails directly at their target size. Even a small crop
+        // needs an independent buffer so it doesn't retain the original image.
+        let scale = maxDimension.map { min(1, CGFloat($0) / max(size.width, size.height)) } ?? 1
+        let w = max(1, Int((size.width * scale).rounded()))
+        let h = max(1, Int((size.height * scale).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        ctx.translateBy(x: 0, y: size.height)
-        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: CGFloat(w) / size.width, y: -CGFloat(h) / size.height)
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         draw(marks)
         return ctx.makeImage()
@@ -245,11 +279,13 @@ class Markup: ObservableObject {
     // A cropped CGImage retains its source buffer. Undo steps and recent
     // images therefore keep absolute crop rectangles, never cropped pixels.
     fileprivate struct Revision {
+        let id = UUID()
         var marks: [Mark]
         var crop: CGRect?
     }
     struct Snapshot {
         fileprivate let revision: Revision
+        var revisionID: UUID { revision.id }
         fileprivate let past: [Revision]
         fileprivate let future: [Revision]
     }

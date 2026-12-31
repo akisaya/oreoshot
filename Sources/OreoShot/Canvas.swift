@@ -7,6 +7,8 @@ final class Editor: ObservableObject {
 
     @Published var tool: Tool = .arrow
     @Published var ink = NSColor(rgb: 0xFF4C50)
+    @Published var mosaicStyle: MosaicStyle = .pixelated
+    @Published var mosaicInk = NSColor(rgb: 0)
     @Published var thickness: CGFloat = 4
     @Published var zoom: CGFloat = 1
     @Published var crop: CropSelection? {
@@ -30,7 +32,6 @@ final class Editor: ObservableObject {
 
     func cancelCrop() {
         guard crop != nil else { return }
-        canvas?.applyCropOnLoad = false
         crop = nil
         canvas?.cropModeChanged?()
     }
@@ -39,15 +40,19 @@ final class Editor: ObservableObject {
     func applyCrop() -> Bool {
         guard let canvas, let crop else { return false }
         if crop.rect != crop.extent {
-            guard let photo = canvas.photo else {
-                canvas.applyCropOnLoad = true
-                return false
-            }
-            guard canvas.markup.crop(to: crop.rect, in: photo) else { NSSound.beep(); return false }
+            guard canvas.markup.crop(to: crop.rect, in: canvas.photo) else { NSSound.beep(); return false }
             setZoom(1)
         }
         cancelCrop()
         return true
+    }
+
+    // Keyboard output can arrive before mouseUp. Commit the same drawing or
+    // move that is visible on the canvas, including an in-progress mosaic.
+    func prepareForOutput() -> Bool {
+        canvas?.commitText()
+        canvas?.commitGesture()
+        return crop == nil || applyCrop()
     }
 
     func choose(_ value: Tool) {
@@ -57,7 +62,36 @@ final class Editor: ObservableObject {
         if value == .highlighter { ink = NSColor(rgb: 0xFFD534) }
     }
 
+    var editingMosaic: Bool {
+        tool == .mosaic || (tool == .select && canvas?.markup.selectedMark?.tool == .mosaic)
+    }
+
+    var activeInk: NSColor { editingMosaic ? mosaicInk : ink }
+
+    func isInkSelected(_ color: NSColor) -> Bool {
+        (!editingMosaic || mosaicStyle == .solid) && activeInk.isEqual(color)
+    }
+
+    func swatch(at index: Int) -> NSColor {
+        // Use true black for redaction, keeping the drawing palette unchanged.
+        NSColor(rgb: editingMosaic && Self.inks[index] == 0x24252F ? 0 : Self.inks[index])
+    }
+
+    func changeMosaic(_ style: MosaicStyle, color: NSColor? = nil) {
+        mosaicStyle = style
+        if let color { mosaicInk = color.withAlphaComponent(1) }
+        guard let markup = canvas?.markup, var mark = markup.selectedMark, mark.tool == .mosaic,
+              mark.mosaicStyle != style || !mark.color.isEqual(mosaicInk) else { return }
+        mark.mosaicStyle = style
+        mark.color = mosaicInk
+        markup.put(mark)
+    }
+
     func changeInk(_ color: NSColor) {
+        if editingMosaic {
+            changeMosaic(.solid, color: color)
+            return
+        }
         canvas?.commitText()
         ink = color
         if let shot = canvas?.markup, var item = shot.selectedMark {
@@ -104,10 +138,9 @@ struct DrawingSurface: NSViewRepresentable {
 
 final class DrawingView: NSView, NSTextFieldDelegate {
     private(set) var markup: Markup
-    private var background: Photo?
-    var photo: Photo? { markup.croppedPhoto ?? background }
+    private(set) var original: Photo
+    var photo: Photo { markup.croppedPhoto ?? original }
     var cropModeChanged: (() -> Void)?
-    var applyCropOnLoad = false
     private let region: CaptureRegion?
     private var isExample = false
     let editor: Editor
@@ -123,7 +156,7 @@ final class DrawingView: NSView, NSTextFieldDelegate {
 
     init(shot: Shot, editor: Editor) {
         markup = shot
-        background = shot.original
+        original = shot.original
         region = nil
         isExample = shot.title == "标注示例"
         self.editor = editor
@@ -132,10 +165,10 @@ final class DrawingView: NSView, NSTextFieldDelegate {
         setAccessibilityRole(.image)
         setAccessibilityLabel("图片标注画布")
     }
-    // The live canvas has no margins or zoom. Input remains available while the
-    // selected pixels are loading, including the very first stroke.
-    init(region: CaptureRegion, markup: Markup, editor: Editor) {
+    // The inline canvas draws only marks over the frozen display.
+    init(region: CaptureRegion, photo: Photo, markup: Markup, editor: Editor) {
         self.markup = markup
+        original = photo
         self.editor = editor
         self.region = region
         super.init(frame: region.sourceRect)
@@ -147,17 +180,7 @@ final class DrawingView: NSView, NSTextFieldDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func installBackground(_ photo: Photo) {
-        background = photo
-        if applyCropOnLoad { editor.applyCrop() }
-        needsDisplay = true
-    }
-
-    var extent: CGRect {
-        if let photo { return photo.extent }
-        if let region { return CGRect(x: 0, y: 0, width: region.width, height: region.height) }
-        return .zero
-    }
+    var extent: CGRect { photo.extent }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { region != nil }
 
@@ -170,7 +193,7 @@ final class DrawingView: NSView, NSTextFieldDelegate {
     func reset(to shot: Shot) {
         commitText()
         markup = shot
-        background = shot.original
+        original = shot.original
         isExample = shot.title == "标注示例"
         draft = nil
         pan = .zero
@@ -242,10 +265,9 @@ final class DrawingView: NSView, NSTextFieldDelegate {
             if let i = marks.firstIndex(where: { $0.id == draft.id }) { marks[i] = draft }
             else { marks.append(draft) }
         }
-        // Inline markup stays transparent over SelectionOverlay's frozen image.
-        // Mosaic still needs the original pixels to draw its patch.
-        if region == nil, let photo { photo.draw(marks) }
-        else { marks.forEach { $0.draw(on: photo) } }
+        // Inline markup stays transparent over the frozen display.
+        if region == nil { photo.draw(marks) }
+        else { photo.drawMarks(marks) }
         context.restoreGState()
 
         if let crop = editor.crop {
@@ -303,14 +325,22 @@ final class DrawingView: NSView, NSTextFieldDelegate {
                     return
                 }
                 markup.selected = hit.id
-                editor.ink = hit.color
+                if hit.tool == .mosaic {
+                    editor.mosaicStyle = hit.mosaicStyle
+                    editor.mosaicInk = hit.color
+                } else {
+                    editor.ink = hit.color
+                }
             } else {
                 startPan = pan
             }
             return
         }
-        var item = Mark(tool: editor.tool, color: editor.ink, width: lineWidth, points: [p, p])
+        var item = Mark(tool: editor.tool, color: editor.activeInk, width: lineWidth, points: [p, p])
         switch editor.tool {
+        case .mosaic:
+            item.mosaicStyle = editor.mosaicStyle
+            draft = item
         case .badge:
             item.text = String((markup.marks.filter { $0.tool == .badge }.compactMap { Int($0.text) }.max() ?? 0) + 1)
             markup.put(item)
@@ -345,6 +375,10 @@ final class DrawingView: NSView, NSTextFieldDelegate {
 
     override func mouseUp(with event: NSEvent) {
         if editor.crop != nil { editor.crop?.end(); return }
+        commitGesture()
+    }
+
+    fileprivate func commitGesture() {
         defer { draft = nil; anchor = nil; startPan = nil; needsDisplay = true }
         guard var item = draft else { return }
         if markup.selected == nil && item.points.count == 2 && item.start == item.end {
@@ -451,11 +485,18 @@ final class DrawingView: NSView, NSTextFieldDelegate {
         field.delegate = nil
         field.removeFromSuperview()
         if var mark = edit, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Preserve the position of labels deliberately clipped by a crop.
+            let clipped = markup.marks.contains { $0.id == mark.id && !extent.contains($0.bounds) }
             mark.text = value
-            if mark.bounds.width > extent.size.width {
-                mark.width *= extent.size.width / mark.bounds.width
+            if !clipped {
+                let size = mark.bounds.size
+                mark.width *= min(1, extent.width / size.width, extent.height / size.height)
+                let box = mark.bounds
+                let x = max(0, min(box.minX, extent.width - box.width))
+                let y = max(0, min(box.minY, extent.height - box.height))
+                mark = mark.translated(dx: x - box.minX, dy: y - box.minY)
             }
-            markup.put(mark.moving(by: .zero, in: extent))
+            markup.put(mark)
         }
         edit = nil
         needsDisplay = true
