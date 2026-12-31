@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>框选后原地标注，按 <kbd>P</kbd> 把截图贴在手边。</strong><br>
-  <sub>原生 Mac 截图工具 · 自动滚动长截图 · GIF / MP4 录屏 · 本机处理</sub>
+  <sub>原生 Mac 截图工具 · 滚动长截图 · GIF / MP4 录屏 · 本机处理</sub>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 ## 安装与授权
 
-**下载安装**　安装包适用于搭载 **Apple M 系列芯片** 的 Mac。从 [GitHub Releases](https://github.com/akisaya/oreoshot/releases/latest) 下载 `OreoShot-版本号-macOS-arm64.zip`，解压后将 `OreoShot.app` 拖入「应用程序」，再双击打开。
+**下载安装**　需要搭载 **Apple M 系列芯片** 且运行 **macOS 14 或更高版本** 的 Mac。从 [GitHub Releases](https://github.com/akisaya/oreoshot/releases/latest) 下载 `OreoShot-版本号-macOS-arm64.zip`，解压后将 `OreoShot.app` 拖入「应用程序」，再双击打开。
 
 OreoShot 常驻菜单栏，不占用 Dock。点击菜单栏的猫头图标即可截图、录屏或打开编辑器。
 
@@ -70,12 +70,27 @@ open dist/OreoShot.app
 
 ## 长截图
 
-1. **框选正文**　从猫头菜单选「长截图」并框选要截的内容。也可以先用区域截图框选，再点工具栏的向下箭头。
-2. **选择滚动方式**　点「手动滚动」后，把鼠标移到正文上，用滚轮或触控板向下滚动。点「自动滚动」后，OreoShot 会从截图框正中央向下滚动，画面不再前进时自动停下。让框的中点落在正文上，避免滚到侧栏。
-3. **查看进度**　点播放按钮切到自动，点暂停按钮切回手动，也可以在控制栏按 <kbd>Space</kbd> 切换。已拼接的内容会保留。点左侧缩略图可展开或收起预览。
-4. **完成**　点对勾、按 <kbd>Return</kbd> 或再按区域截图快捷键，即可在编辑器中浏览、标注或导出长图。点 × 或按 <kbd>Esc</kbd> 放弃本次截图。
+**v1.4.0 新增**　网页、聊天记录或行程单一屏放不下时，从想保留的第一行开始，向下滚动就能拼成一张长图。
 
-手动滚动只需屏幕录制权限。首次使用自动滚动时，OreoShot 会请求控制权限。打开「系统设置 → 隐私与安全」，根据系统版本找到对应的设置。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/images/scroll-dark.webp">
+    <img src="site/images/scroll-light.webp" width="660" alt="自动滚动到第二天的行程时，右侧预览已拼接两天的内容。下方控制栏显示长图尺寸、暂停和完成按钮。">
+  </picture>
+  <br>
+  <sub>左边是当前选区，右边是已拼好的长图。点击控制栏左侧的缩略图可展开或收起预览。</sub>
+</p>
+
+1. **框选正文**　从猫头菜单选「长截图」，框住要截的内容。让截图框的中点落在正文上，避免自动滚动时滚到侧栏。
+2. **向下滚动**　点「手动滚动」，把鼠标移到正文上，用滚轮或触控板向下滚动。也可以点「自动滚动」，让 OreoShot 自动向下滚动。页面不再移动时会自动暂停，期间你可以自由移动鼠标，随时点击「完成」。
+3. **随时切换**　点暂停切回手动，点播放继续自动滚动，也可以在控制栏按 <kbd>Space</kbd> 切换。两种模式共用同一张长图，已经拼好的部分会保留。
+4. **完成或取消**　点「完成」、按 <kbd>Return</kbd> 或再按区域截图快捷键，即可在编辑器中浏览、标注或导出长图。点 × 或按 <kbd>Esc</kbd> 放弃本次截图。
+
+已经用「区域截图」框好了范围？在开始标注前，点工具栏的向下箭头选择滚动方式，或直接按 <kbd>G</kbd> 自动滚动、<kbd>⇧G</kbd> 手动滚动。[查看长截图快捷键](docs/shortcuts.md#长截图)
+
+### 自动滚动授权
+
+手动滚动只需屏幕录制权限。首次使用自动滚动时，OreoShot 会请求控制目标窗口的权限。点击控制栏上的「设置控制权限」，或打开「系统设置 → 隐私与安全」，根据系统版本找到对应的设置。
 
 - **macOS 27.3 及以上**　打开「系统与 App 保护覆盖」，点「+」，在「最近请求」中选择 OreoShot。[Apple 的权限变更说明](https://developer.apple.com/cn/news/?id=oqng0zjk)
 - **macOS 27.0 至 27.2**　打开「设备控制和数据访问」，找到 OreoShot。
