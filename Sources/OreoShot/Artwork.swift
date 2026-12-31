@@ -58,6 +58,7 @@ struct Mark: Identifiable {
     var width: CGFloat
     var points: [CGPoint]
     var text = ""
+    var labelOrientation = CGAffineTransform.identity
     var mosaicStyle: MosaicStyle = .pixelated
     var fontSize: CGFloat { max(10, width * 6.5) }
     var start: CGPoint { points[0] }
@@ -70,7 +71,8 @@ struct Mark: Identifiable {
     var bounds: CGRect {
         switch tool {
         case .text:
-            return CGRect(origin: start, size: (text as NSString).size(withAttributes: textStyle))
+            return CGRect(origin: .zero, size: (text as NSString).size(withAttributes: textStyle))
+                .applying(labelOrientation).offsetBy(dx: start.x, dy: start.y)
         case .badge:
             let r = fontSize * 0.89
             return CGRect(x: start.x - r, y: start.y - r, width: r * 2, height: r * 2)
@@ -122,6 +124,12 @@ struct Mark: Identifiable {
         if tool != .highlighter && tool != .mosaic {
             context.setShadow(offset: CGSize(width: 0, height: -width / 5), blur: width * 0.72,
                               color: NSColor.black.withAlphaComponent(0.24).cgColor)
+        }
+
+        if tool == .text || tool == .badge {
+            context.translateBy(x: start.x, y: start.y)
+            context.concatenate(labelOrientation)
+            context.translateBy(x: -start.x, y: -start.y)
         }
 
         switch tool {
@@ -282,6 +290,7 @@ class Markup: ObservableObject {
         let id = UUID()
         var marks: [Mark]
         var crop: CGRect?
+        var orientation = CGAffineTransform.identity
     }
     struct Snapshot {
         fileprivate let revision: Revision
@@ -294,6 +303,7 @@ class Markup: ObservableObject {
     @Published private var revision: Revision
     var marks: [Mark] { revision.marks }
     var cropRect: CGRect? { revision.crop }
+    var swapsAxes: Bool { revision.orientation.a == 0 }
     private var cropSource: Photo?
     private(set) var croppedPhoto: Photo?
     @Published var selected: UUID?
@@ -318,11 +328,13 @@ class Markup: ObservableObject {
         past = snapshot.past
         future = snapshot.future
         cropSource = original
-        croppedPhoto = revision.crop.flatMap { original.pixels.cropping(to: $0) }.map(Photo.init)
+        if revision.crop != nil || !revision.orientation.isIdentity {
+            croppedPhoto = Self.renderBase(revision, from: original)
+        }
     }
 
     func commit(_ updated: [Mark]) {
-        commit(Revision(marks: updated, crop: revision.crop))
+        commit(Revision(marks: updated, crop: revision.crop, orientation: revision.orientation))
     }
 
     private func commit(_ updated: Revision) {
@@ -338,7 +350,8 @@ class Markup: ObservableObject {
         let rect = selection.standardized.integral.intersection(photo.extent)
         guard !rect.isEmpty, rect != photo.extent, let pixels = photo.pixels.cropping(to: rect) else { return false }
         let offset = cropRect?.origin ?? .zero
-        let absolute = rect.offsetBy(dx: offset.x, dy: offset.y)
+        let unrotated = revision.orientation.inverted().fitting(photo.size)
+        let absolute = rect.applying(unrotated).offsetBy(dx: offset.x, dy: offset.y)
         let remaining = marks.compactMap { mark -> Mark? in
             let margin = mark.tool == .arrow ? 3 * mark.width : 1.5 * mark.width
             guard mark.bounds.insetBy(dx: -margin, dy: -margin).intersects(rect) else { return nil }
@@ -347,7 +360,35 @@ class Markup: ObservableObject {
         selected = nil
         if cropSource == nil { cropSource = photo }
         croppedPhoto = Photo(pixels)
-        commit(Revision(marks: remaining, crop: absolute))
+        commit(Revision(marks: remaining, crop: absolute, orientation: revision.orientation))
+        return true
+    }
+
+    // Keep one original plus a crop and a matrix per revision, never a bitmap per undo.
+    private static func renderBase(_ step: Revision, from original: Photo) -> Photo? {
+        var base = original
+        if let rect = step.crop {
+            guard let pixels = original.pixels.cropping(to: rect) else { return nil }
+            base = Photo(pixels)
+        }
+        return base.oriented(step.orientation)
+    }
+
+    fileprivate func transform(_ operation: ImageTransform, in photo: Photo, original: Photo) -> Bool {
+        let matrix = operation.matrix
+        let change = matrix.fitting(photo.size)
+        let marks = marks.map { mark in
+            var result = mark
+            result.points = mark.points.map { $0.applying(change) }
+            result.labelOrientation = mark.labelOrientation.concatenating(matrix)
+            return result
+        }
+        let next = Revision(marks: marks, crop: cropRect, orientation: revision.orientation.concatenating(matrix))
+        guard let base = Self.renderBase(next, from: original) else { return false }
+        selected = nil
+        cropSource = original
+        croppedPhoto = base === original ? nil : base
+        commit(next)
         return true
     }
 
@@ -368,24 +409,29 @@ class Markup: ObservableObject {
     }
 
     func undo() {
-        guard let previous = past.popLast() else { return }
+        guard let previous = past.last, restoreBase(previous) else { return }
+        past.removeLast()
         future.append(revision)
-        restore(previous)
+        revision = previous
+        selected = nil
     }
 
     func redo() {
-        guard let next = future.popLast() else { return }
+        guard let next = future.last, restoreBase(next) else { return }
+        future.removeLast()
         past.append(revision)
-        restore(next)
-    }
-
-    private func restore(_ step: Revision) {
-        if step.crop != cropRect {
-            croppedPhoto = step.crop.flatMap { cropSource?.pixels.cropping(to: $0) }.map(Photo.init)
-        }
-        revision = step
+        revision = next
         selected = nil
     }
+
+    private func restoreBase(_ step: Revision) -> Bool {
+        if step.crop == cropRect && step.orientation == revision.orientation { return true }
+        guard let original = cropSource, let base = Self.renderBase(step, from: original) else { return false }
+        croppedPhoto = base === original ? nil : base
+        return true
+    }
+
+    var hasValidBase: Bool { croppedPhoto != nil || (cropRect == nil && revision.orientation.isIdentity) }
 }
 
 final class Shot: Markup, Identifiable {
@@ -395,11 +441,18 @@ final class Shot: Markup, Identifiable {
     let originalPlacement: CGRect?
     var photo: Photo { croppedPhoto ?? original }
     var placement: CGRect? {
-        guard let box = originalPlacement, let cropRect else { return originalPlacement }
+        guard let box = originalPlacement else { return nil }
+        let cropRect = cropRect ?? original.extent
         let sx = box.width / original.size.width, sy = box.height / original.size.height
         // Screen coordinates start at the bottom left, image pixels at the top left.
-        return CGRect(x: box.minX + cropRect.minX * sx, y: box.maxY - cropRect.maxY * sy,
-                      width: cropRect.width * sx, height: cropRect.height * sy)
+        let rect = CGRect(x: box.minX + cropRect.minX * sx, y: box.maxY - cropRect.maxY * sy,
+                          width: cropRect.width * sx, height: cropRect.height * sy)
+        guard swapsAxes else { return rect }
+        return CGRect(x: rect.midX - rect.height/2, y: rect.midY - rect.width/2, width: rect.height, height: rect.width)
+    }
+
+    func transform(_ operation: ImageTransform) -> Bool {
+        transform(operation, in: photo, original: original)
     }
 
     init(_ title: String, photo: Photo, marks: [Mark] = [], placement: CGRect? = nil) {

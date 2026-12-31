@@ -101,7 +101,7 @@ final class EditorToolbar: NSObject, NSToolbarDelegate {
         let view: NSView
         switch id {
         case library:
-            item.label = "图片与贴图"
+            item.label = "图片工具"
             view = NSHostingView(rootView: LibraryActions(studio: studio).tint(violet))
         case document:
             item.label = "图片信息"
@@ -141,32 +141,60 @@ private struct ImageDimensions: View {
     }
 }
 
-private struct LibraryActions: View {
-    @ObservedObject var studio: Studio
+// Align the symbol outlines independently of their typographic baselines.
+private struct TitlebarButton: View {
+    let icon: String
+    let label: String
+    var selected = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        HStack(spacing: 3) {
-            IconButton(icon: "folder", label: "打开图片 (⌘O)") { studio.openImage() }
-            IconButton(icon: "clock.arrow.circlepath", label: "最近图片", selected: studio.popover == .history) {
+        // The small arrow above the square leaves rotate.right visually bottom-heavy.
+        let rotation = icon == "rotate.right"
+        Button(action: action) {
+            Image(systemName: icon).resizable().scaledToFit().fontWeight(.medium)
+                .frame(width: 18, height: rotation ? 18 : 16)
+                .offset(y: rotation ? -1 : 0)
+                .frame(width: 32, height: 32)
+                .opacity(enabled ? 1 : 0.29)
+        }
+        .buttonStyle(ActionStyle(selected: selected))
+        .accessibilityLabel(label).help(label)
+    }
+}
+
+private struct LibraryActions: View {
+    @ObservedObject var studio: Studio
+    @LocalState private var transformMenu = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TitlebarButton(icon: "folder", label: "打开图片 (⌘O)") { studio.openImage() }
+            TitlebarButton(icon: "clock.arrow.circlepath", label: "最近图片", selected: studio.popover == .history) {
                 studio.syncCurrentHistory()
                 studio.popover = .history
             }.popover(isPresented: studio.showing(.history)) { RecentList(studio: studio) }
-            Divider().frame(height: 15).padding(.horizontal, 6)
-            IconButton(icon: "doc.on.clipboard", label: "剪贴板贴图  " + studio.shortcutLabel(.pinClipboard)) {
-                studio.clipboard(pin: true)
+            Divider().frame(height: 16).padding(.horizontal, 3)
+            TitlebarButton(icon: "arrow.down.right.and.arrow.up.left.rectangle", label: "压缩图片 · JPEG / HEIC") {
+                studio.output(.compress)
             }
-            IconButton(icon: "square.on.square", label: "管理贴图", selected: studio.popover == .pins) {
-                studio.popover = .pins
+            .disabled(studio.current == nil || studio.loading != nil)
+            TitlebarButton(icon: "rotate.right", label: "旋转与翻转", selected: transformMenu) {
+                transformMenu.toggle()
             }
-            .overlay(alignment: .topTrailing) {
-                if !studio.pins.isEmpty {
-                    Text(String(studio.pins.count)).font(.system(size: 9, weight: .semibold))
-                        .frame(minWidth: 14, minHeight: 14).foregroundStyle(.white).background(violet, in: Capsule())
-                        .allowsHitTesting(false)
-                }
+            .disabled(studio.current == nil || studio.loading != nil)
+            .popover(isPresented: $transformMenu, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(ImageTransform.allCases, id: \.self) { operation in
+                        CommandButton(icon: operation.symbol, title: operation.rawValue) {
+                            transformMenu = false
+                            studio.transform(operation)
+                        }
+                    }
+                }.padding(7)
             }
-            .popover(isPresented: studio.showing(.pins)) { PinList(studio: studio) }
-        }.fixedSize()
+        }.fixedSize().disabled(studio.busy)
     }
 }
 
@@ -184,19 +212,21 @@ private struct CaptureActions: View {
     @LocalState private var captureMenu = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            IconButton(icon: "video", label: "录屏 · 默认 GIF，可选 MP4") { studio.capture(record: true) }
+        HStack(spacing: 6) {
+            TitlebarButton(icon: "video", label: "录屏 · 默认 GIF，可选 MP4") { studio.capture(record: true) }
             HStack(spacing: 0) {
                 Button { studio.capture() } label: {
-                    Image(systemName: "viewfinder").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 37, height: 29).contentShape(Rectangle())
+                    Image(systemName: "viewfinder").resizable().scaledToFit().fontWeight(.semibold)
+                        .frame(width: 15, height: 15)
+                        .frame(width: 38, height: 30).contentShape(Rectangle())
                 }
                 .accessibilityLabel("区域或窗口截图")
                 .help("区域或窗口截图  " + studio.shortcutLabel(.capture))
-                Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: 13)
+                Rectangle().fill(.white.opacity(0.32)).frame(width: 1, height: 14)
                 Button { captureMenu.toggle() } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                        .frame(width: 25, height: 29).contentShape(Rectangle())
+                    Image(systemName: "chevron.down").resizable().scaledToFit().fontWeight(.semibold)
+                        .frame(width: 10, height: 6)
+                        .frame(width: 25, height: 30).contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多截图方式").help("更多截图方式")
                 .popover(isPresented: $captureMenu, arrowEdge: .bottom) {
@@ -208,7 +238,7 @@ private struct CaptureActions: View {
             }
             .buttonStyle(.plain).foregroundStyle(.white)
             .background(violet, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            IconButton(icon: "gearshape", label: "设置 (⌘,)") { studio.showSettings() }
+            TitlebarButton(icon: "gearshape", label: "设置 (⌘,)") { studio.showSettings() }
         }.padding(.trailing, 8).fixedSize().disabled(studio.busy)
     }
 }
@@ -305,9 +335,11 @@ private struct EditorControls: View {
     @ObservedObject var shot: Shot
     @ObservedObject var studio: Studio
     @ObservedObject var editor: Editor
+    // Reserve the same space on both sides, including the optional fit-width button.
+    private let sideWidth: CGFloat = 28 + 52 + 28 + 26
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             HStack(spacing: 0) {
                 IconButton(icon: "minus", label: "缩小 (⌘−)", size: 28, fontSize: 13) {
                     editor.setZoom(editor.zoom / 1.25)
@@ -318,9 +350,14 @@ private struct EditorControls: View {
                 }.buttonStyle(ActionStyle()).help("适合窗口 (⌘0)")
                 IconButton(icon: "plus", label: "放大 (⌘+)", size: 28, fontSize: 13) {
                     editor.setZoom(editor.zoom * 1.25)
-                }.disabled(editor.zoom >= 12)
-            }.frame(width: 112)
-            Spacer(minLength: 0)
+                }.disabled(editor.zoom >= editor.maxZoom)
+                if shot.photo.size.height > shot.photo.size.width * 1.5 {
+                    IconButton(icon: "arrow.left.and.right", label: "适合宽度，从顶部查看", size: 26, fontSize: 13) {
+                        editor.fitWidth()
+                    }
+                }
+            }.fixedSize().frame(minWidth: sideWidth, alignment: .leading)
+            Spacer(minLength: 6)
             if editor.crop != nil {
                 CropControls(editor: editor).frame(height: 44)
                     .shadow(color: .black.opacity(0.08), radius: 9, y: 4)
@@ -330,14 +367,14 @@ private struct EditorControls: View {
                     ToolPalette(shot: shot, editor: editor, compact: true)
                 }
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 5) {
-                IconButton(icon: "pin", label: "置顶为贴图 (⌘P)") { studio.output(.pin) }
+            Spacer(minLength: 6)
+            HStack(spacing: 4) {
+                PinActions(studio: studio)
                 IconButton(icon: "doc.on.doc", label: "复制图片 (⌘C)") { studio.output(.copy) }
-                IconButton(icon: "square.and.arrow.down", label: "保存 PNG (⌘S)") { studio.output(.save) }
-            }.frame(width: 112)
+                IconButton(icon: "square.and.arrow.down", label: "导出图片 (⌘S)") { studio.output(.save) }
+            }.fixedSize().frame(minWidth: sideWidth, alignment: .trailing)
         }
-        .padding(.horizontal, 18).padding(.bottom, 16)
+        .padding(.horizontal, 16).padding(.bottom, 16)
     }
 }
 
@@ -425,11 +462,47 @@ private struct RecentList: View {
     }
 }
 
+private struct PinActions: View {
+    @ObservedObject var studio: Studio
+
+    var body: some View {
+        HStack(spacing: 0) {
+            IconButton(icon: "pin", label: "置顶当前图片 (⌘P)") { studio.output(.pin) }
+                .overlay(alignment: .topTrailing) {
+                    if !studio.pins.isEmpty {
+                        Text(String(studio.pins.count)).font(.system(size: 9, weight: .semibold))
+                            .frame(minWidth: 14, minHeight: 14).foregroundStyle(.white).background(violet, in: Capsule())
+                            .offset(x: 4, y: -4)
+                            .allowsHitTesting(false)
+                    }
+                }
+            Button { studio.popover = .pins } label: {
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    .frame(width: 20, height: 32)
+            }
+            .buttonStyle(ActionStyle(selected: studio.popover == .pins))
+            .accessibilityLabel("剪贴板贴图与贴图管理").help("剪贴板贴图与贴图管理")
+            .popover(isPresented: studio.showing(.pins)) { PinList(studio: studio) }
+        }
+    }
+}
+
 private struct PinList: View {
     @ObservedObject var studio: Studio
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Button {
+                studio.popover = nil
+                studio.clipboard(pin: true)
+            } label: {
+                HStack {
+                    Label("从剪贴板贴图", systemImage: "doc.on.clipboard")
+                    Spacer()
+                    Text(studio.shortcutLabel(.pinClipboard)).foregroundStyle(.secondary)
+                }.padding(7)
+            }.buttonStyle(ActionStyle())
+            Divider()
             Text("桌面贴图 · \(studio.pins.count)").font(.headline)
             if !studio.pins.isEmpty {
                 ScrollView {
@@ -450,10 +523,10 @@ private struct PinList: View {
                     Button("关闭全部") { studio.closePins() }
                 }
             } else {
-                Button("从剪贴板贴图") { studio.clipboard(pin: true); studio.popover = nil }
+                Text("还没有贴图。点击图钉可置顶当前图片。").font(.callout).foregroundStyle(.secondary)
             }
             Divider()
-            Text("拖动贴图可移动，滚动可缩放。按住 ⌥ 滚动可调节透明度，双击关闭。")
+            Text("拖动贴图可移动，拖动边缘、四角或滚动可等比缩放。按住 ⌥ 滚动可调节透明度，双击关闭。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(width: 280).padding(16)
     }

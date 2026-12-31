@@ -109,9 +109,18 @@ final class Editor: ObservableObject {
         }
     }
 
+    var maxZoom: CGFloat { max(12, canvas?.widthZoom ?? 1) }
+
+    func fitWidth() {
+        guard let canvas else { return }
+        setZoom(canvas.widthZoom)
+        canvas.pan = CGPoint(x: 0, y: max(0, (canvas.extent.height * canvas.scale - canvas.bounds.height) / 2 + 16))
+        canvas.needsDisplay = true
+    }
+
     func setZoom(_ value: CGFloat) {
         canvas?.commitText()
-        zoom = min(12, max(0.25, value))
+        zoom = min(maxZoom, max(0.25, value))
         if zoom <= 1 { canvas?.pan = .zero }
     }
 }
@@ -204,6 +213,7 @@ final class DrawingView: NSView, NSTextFieldDelegate {
     var fit: CGFloat {
         max(0.001, min(1, (bounds.width - 80) / extent.size.width, (bounds.height - 38) / extent.size.height))
     }
+    var widthZoom: CGFloat { max(1, min(1, (bounds.width - 80) / extent.width) / fit) }
     var scale: CGFloat { region.map { 1 / $0.display.scale } ?? fit * editor.zoom }
     var lineWidth: CGFloat { max(1, editor.thickness / max(0.08, scale)) }
 
@@ -452,8 +462,8 @@ final class DrawingView: NSView, NSTextFieldDelegate {
         let width = min(bounds.width - 16, max(minimum, min(ceil(measured.width) + 9, visible.width + 9)))
         let height = min(bounds.height - 12, ceil(max(measured.height, font.ascender - font.descender + font.leading)) + 2)
         // Grow to the right until the edge of the image, then move left to keep the caret visible.
-        let x = min(box.minX + edit.start.x * scale - 2, visible.maxX + 7 - width, bounds.maxX - 8 - width)
-        let y = min(box.minY + edit.start.y * scale - 1, visible.maxY + 1 - height, bounds.maxY - 6 - height)
+        let x = min(box.minX + edit.bounds.minX * scale - 2, visible.maxX + 7 - width, bounds.maxX - 8 - width)
+        let y = min(box.minY + edit.bounds.minY * scale - 1, visible.maxY + 1 - height, bounds.maxY - 6 - height)
         let next = CGRect(x: max(8, floor(x)), y: max(6, floor(y)), width: width, height: height)
         guard next != field.frame else { return }
         let previous = field.frame

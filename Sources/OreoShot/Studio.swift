@@ -201,7 +201,8 @@ final class Studio: ObservableObject {
         let path = Bundle.main.url(forResource: "Fuji", withExtension: "png") ?? URL(fileURLWithPath: "Resources/Fuji.png")
         guard let photo = Self.load(path) else { return }
         if let id = exampleID, let snapshot = parkedExample {
-            switchTo(Shot(id: id, title: "标注示例", original: photo, placement: nil, snapshot: snapshot))
+            let shot = Shot(id: id, title: "标注示例", original: photo, placement: nil, snapshot: snapshot)
+            if shot.hasValidBase { switchTo(shot) }
             return
         }
         let marks = [
@@ -445,6 +446,14 @@ final class Studio: ObservableObject {
         }
     }
 
+    static func exportFilename(suffix: String, compressed: Bool = false, at date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss"
+        let stem = "OreoShot_\(formatter.string(from: date))" + (compressed ? "_压缩" : "")
+        return stem + "." + suffix
+    }
+
     private func recordClip(_ region: CaptureRegion, format: RecordingFormat) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
@@ -461,9 +470,7 @@ final class Studio: ObservableObject {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format.type]
         panel.canCreateDirectories = true
-        let date = DateFormatter()
-        date.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        panel.nameFieldStringValue = "OreoShot \(date.string(from: Date())).\(format.rawValue)"
+        panel.nameFieldStringValue = Self.exportFilename(suffix: format.rawValue)
         let bytes = (try file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
         panel.message = (controller.interruptionMessage == nil ? "保存录屏" : "录制中断，可保存已录制部分")
@@ -545,7 +552,7 @@ final class Studio: ObservableObject {
             addPin(shot, pixels: image)
             closeEditor()
         case .copy: copy(image)
-        case .save: save(image)
+        case .save, .compress: save(image, compress: destination == .compress)
         }
     }
 
@@ -561,22 +568,17 @@ final class Studio: ObservableObject {
         clipboardImage?.finishIfPending(on: imagePasteboard)
     }
 
-    func save(_ image: CGImage) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.canCreateDirectories = true
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        panel.nameFieldStringValue = "OreoShot \(formatter.string(from: Date())).png"
+    func save(_ image: CGImage, compress: Bool = false) {
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-                throw CocoaError(.fileWriteUnknown)
+        let exporter = ExportPanel(image: image, compress: compress)
+        while true {
+            do {
+                if let url = try exporter.save() { notify("已保存 \(url.lastPathComponent)") }
+                return
+            } catch {
+                warn("无法导出图片，请更换格式、尺寸或保存位置", error.localizedDescription)
             }
-            try data.write(to: url, options: .atomic)
-            notify("已保存 \(url.lastPathComponent)")
-        } catch { warn("保存失败", error.localizedDescription) }
+        }
     }
 
     private func hoveredPin(at point: CGPoint) -> PinWindow? {

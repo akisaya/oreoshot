@@ -3,7 +3,7 @@ import ScreenCaptureKit
 import SwiftUI
 import Combine
 
-enum Destination { case edit, pin, copy, save }
+enum Destination { case edit, pin, copy, save, compress }
 
 extension CGRect {
     // Global AppKit Y increases upwards. A shared edge belongs to the
@@ -395,6 +395,7 @@ final class CaptureSession {
             switch key {
             case "p": finish(.pin)
             case "c": finish(.copy)
+            case "e" where !command: finish(.edit)
             case "s": finish(.save)
             case "k" where command: current?.perform(.crop)
             case "z" where command: current?.perform(shift ? .redo : .undo)

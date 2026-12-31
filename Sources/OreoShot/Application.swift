@@ -130,7 +130,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle: "打开图片…", action: #selector(open), keyEquivalent: "o").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "贴图", action: #selector(pin), keyEquivalent: "p").target = self
-        file.addItem(withTitle: "保存为 PNG…", action: #selector(save), keyEquivalent: "s").target = self
+        file.addItem(withTitle: "导出图片…", action: #selector(save), keyEquivalent: "s").target = self
         file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = submenu("编辑")

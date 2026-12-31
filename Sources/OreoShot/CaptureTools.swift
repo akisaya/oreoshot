@@ -141,9 +141,10 @@ struct CaptureBar: View {
             button("arrow.uturn.backward", "撤销 (⌘Z)", .undo).disabled(!markup.canUndo)
             button("arrow.uturn.forward", "重做 (⇧⌘Z)", .redo).disabled(!markup.canRedo)
             separator
+            button("square.and.pencil", "打开编辑器 (E)", .output(.edit))
             button("video", "录制选区", .recordMode(.defaultFormat)).disabled(editor.canvas != nil)
             button("pin", "置顶贴图 (P)", .output(.pin))
-            button("square.and.arrow.down", "保存 (S)", .output(.save))
+            button("square.and.arrow.down", "导出图片与压缩 (S)", .output(.save))
             button("xmark", "取消 (Esc)", .cancel)
             button("doc.on.doc", "复制并结束 (↩ / ⌘C)", .output(.copy), active: true)
         }.barBackground()

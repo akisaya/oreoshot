@@ -15,6 +15,7 @@ struct Regression {
         canvas.setFillColor(NSColor.blue.cgColor)
         canvas.fill(CGRect(x: 0, y: 200, width: 400, height: 40))
         let photo = Photo(canvas.makeImage()!)
+        await testFeatures(photo: photo)
         let display = CaptureDisplay(id: 7, frame: CGRect(x: -200, y: 90, width: 200, height: 120), scale: 2)
         let rectInPoints = CGRect(x: 10, y: 5, width: 30, height: 10)
         let cut = display.region(rectInPoints)!

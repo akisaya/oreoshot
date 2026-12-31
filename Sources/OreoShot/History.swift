@@ -83,7 +83,8 @@ final class RecentImage: Identifiable {
         guard let file = await storage?.value, !Task.isCancelled, storage != nil,
               let pixels = await HistoryStorage.shared.read(file), !Task.isCancelled, storage != nil
         else { return nil }
-        return Shot(id: id, title: title, original: Photo(pixels), placement: placement, snapshot: snapshot)
+        let shot = Shot(id: id, title: title, original: Photo(pixels), placement: placement, snapshot: snapshot)
+        return shot.hasValidBase ? shot : nil
     }
 
     private static func preview(_ shot: Shot) -> NSImage {
