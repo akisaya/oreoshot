@@ -1,0 +1,24 @@
+Resources/Info.plist
+  s_5f669563d7fddf::t_91a7904a68f8fd 18,20
+README.md
+  s_5f669563d7fddf::t_146c9f700c4921 26,73,75-84,86-93
+  s_5f669563d7fddf::t_43be8a626c971e 8,85
+docs/shortcuts.md
+  s_5f669563d7fddf::t_43be8a626c971e 3,87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "6fdc50f1ce3640df44d311459ab2b85aec7cf9a3",
+  "prompts": {},
+  "sessions": {
+    "s_5f669563d7fddf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cd34-3e66-77e3-a8d9-f65b6b2dbc7c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
