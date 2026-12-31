@@ -23,6 +23,26 @@ extension ToolbarIcon {
         }
     }
 
+    // Balance the visible strokes in the capture bar's 30 pt buttons.
+    // The pin carries its weight at the head, the save symbol at the tray.
+    // Apply offsets inside the button so hover and hit areas stay centered.
+    fileprivate var captureImage: some View {
+        let metrics: (size: CGFloat, x: CGFloat, y: CGFloat)
+        switch self {
+        case .system("arrow.up.right"):        metrics = (16, -0.5, 0.5)
+        case .system("pencil.tip"):            metrics = (16, 0, 0)
+        case .system("highlighter"):           metrics = (15, 0, -0.5)
+        case .text:                            metrics = (15, 0, 1)
+        case .system("square.and.pencil"):     metrics = (15, -0.5, -0.5)
+        case .system("video"):                 metrics = (15, -1, 0)
+        case .system("pin"):                   metrics = (14.5, 0, 1)
+        case .system("square.and.arrow.down"): metrics = (15, 0, -1.5)
+        case .system("doc.on.doc"):            metrics = (14, 0, 0)
+        default:                               metrics = (15, 0, 0)
+        }
+        return image(size: metrics.size).offset(x: metrics.x, y: metrics.y)
+    }
+
     func help(_ label: String) -> String {
         if case .mosaic = self { return label + " · 拖动框选要打码的区域" }
         return label
@@ -154,7 +174,7 @@ struct CaptureBar: View {
 
     private func button(_ icon: ToolbarIcon, _ label: String, _ action: CaptureCommand, active: Bool = false) -> some View {
         Button { command(action) } label: {
-            icon.image(size: 15).frame(width: 30, height: 30)
+            icon.captureImage.frame(width: 30, height: 30)
         }
         .buttonStyle(BarStyle(active: active))
         .accessibilityLabel(label).help(icon.help(label))
