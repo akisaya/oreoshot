@@ -19,6 +19,8 @@
 
 仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。标签发版成功或直接在 GitHub 发布正式版后，`refresh-pages` 会在 `main` 上触发 [Pages 工作流](../.github/workflows/pages.yml)。修改 `main` 上的 `site/`、[构建脚本](../Scripts/build-pages.py) 或 Pages 工作流也会重新部署。
 
+OreoShot 的[独立站点地图](https://akisaya.github.io/oreoshot/sitemap.xml) 随官网一起部署。新增需要收录的独立页面时，将其完整规范网址加入 [`site/sitemap.xml`](../site/sitemap.xml)。仅更新版本号和下载链接时无需修改站点地图。
+
 Pages 读取最新正式版，校验版本号、arm64 ZIP 的文件名、上传状态、大小和下载地址，再替换 [首页模板](../site/index.html) 中的占位符。每种占位符至少保留一处，可以重复使用，标签、属性顺序和按钮数量均可调整。
 
 | 占位符 | 发布时的内容 |
