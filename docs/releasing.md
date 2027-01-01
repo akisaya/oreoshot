@@ -4,9 +4,12 @@
 
 | 触发方式 | 结果 |
 | --- | --- |
-| 向 `main` 提交拉取请求 | 运行测试和打包检查，无需签名密钥 |
-| 推送到 `main` 或在 Actions 里选择 Run workflow | 在运行页面的 Artifacts 下保留测试 ZIP 14 天 |
+| 推送到 `main` | 只运行回归测试 |
+| 向 `main` 提交拉取请求 | 运行回归测试、打包检查和一次性证书试签 |
+| 在 Actions 里选择 Run workflow | 运行回归测试、打包检查和试签，在 Artifacts 下保留测试 ZIP 14 天 |
 | 推送与应用版本对应的标签，如 `v1.3.18` | 测试、打包和签名校验通过后，自动公开发布 GitHub Release，附带 arm64 ZIP 和 SHA-256 校验文件 |
+
+推送到 `main` 或向其提交拉取请求时，如果改动仅涉及 Markdown 文件、`docs/`、`site/` 或 `.github/workflows/pages.yml`，GitHub 会跳过 macOS 工作流。混合提交仍按上表执行。版本标签和手动运行不受路径过滤影响。
 
 下载 [Actions 测试包](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 需要登录 GitHub。面向普通用户分发时，请使用已公开的 [Releases](https://github.com/akisaya/oreoshot/releases)。
 
@@ -18,7 +21,7 @@
 
 ## 发布一个版本
 
-1. 在 [Info.plist](../Resources/Info.plist) 中更新版本号和构建号，将修改合入 `main`，确认 CI 通过。
+1. 在 [Info.plist](../Resources/Info.plist) 中更新版本号和构建号，将修改合入 `main`，确认回归测试通过。如需在打标签前验证安装包，在 Actions 中手动运行 macOS 工作流。
 2. 在测试 Mac 上检查首次打开、截图授权和从上一版升级的体验。确认可以公开分发后，在要发布的提交上创建并推送版本标签。以下命令会读取当前版本号。
 
    ```sh
