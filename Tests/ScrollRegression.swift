@@ -157,7 +157,7 @@ extension Regression {
         precondition(region.sourceRect == display.bounds && menuTarget == target)
         precondition(menu.window?.isVisible == true && menu.screen === photo.pixels)
         var steps = 0
-        let driver = ScrollDriver(authorize: { true }, target: { _ in
+        let driver = ScrollDriver(hasControlAccess: { true }, target: { _ in
             precondition(menu.window?.isVisible != true && menu.screen == nil)
             return target
         }, post: { _, pid in
@@ -294,7 +294,8 @@ extension Regression {
         var window: CaptureWindow? = target
         var allowed = false
         var events = [CGEvent]()
-        let driver = ScrollDriver(authorize: { allowed }, target: { p in
+        var settingsOpened = 0
+        let driver = ScrollDriver(hasControlAccess: { allowed }, openControlSettings: { settingsOpened += 1 }, target: { p in
             precondition(p == CGPoint(x: region.placement.midX, y: region.placement.midY))
             return window
         }, post: { event, pid in
@@ -313,9 +314,9 @@ extension Regression {
         capture.stop()
         precondition(!capture.stopping && !capture.canFinish && events.isEmpty)
         let first = ScrollProgress(status: .ready, height: region.height, thumbnail: nil)
-        var requests = 0
+        var checks = 0
         var manualEvents = [CGEvent]()
-        let manualDriver = ScrollDriver(authorize: { requests += 1; return true }, target: { _ in target },
+        let manualDriver = ScrollDriver(hasControlAccess: { checks += 1; return true }, target: { _ in target },
                                         post: { event, pid in
             precondition(pid == target.pid)
             manualEvents.append(event)
@@ -323,10 +324,10 @@ extension Regression {
         let manual = ScrollCapture(region: region, target: target, mode: .manual, driver: manualDriver)
         manual.update(first)
         manual.update(ScrollProgress(status: .added, height: region.height + 30, thumbnail: nil))
-        precondition(manual.automatic == .manual && manual.canFinish && requests == 0 && manualEvents.isEmpty)
+        precondition(manual.automatic == .manual && manual.canFinish && checks == 0 && manualEvents.isEmpty)
         manual.toggleAutomatic()
         try await wait { manualEvents.count == 1 }
-        precondition(requests == 1 && manual.automatic == .running)
+        precondition(checks == 1 && manual.automatic == .running)
         func checkLocalInput(_ event: CGEvent) {
             let source = CGEventSource(event: event)!
             let hardware: CGEventFilterMask = [.permitLocalMouseEvents, .permitLocalKeyboardEvents,
@@ -349,14 +350,26 @@ extension Regression {
 
         let denied = ScrollCapture(region: region, target: target, mode: .automatic, driver: driver)
         denied.update(first)
-        precondition(denied.automatic == .permission && events.isEmpty && denied.canFinish)
+        precondition(denied.automatic == .permission && denied.showsPermissionAlert && !denied.canToggle)
+        denied.handleEscape()
+        precondition(!denied.showsPermissionAlert && denied.automatic == .manual && denied.canFinish)
         denied.update(ScrollProgress(status: .added, height: region.height + 70, thumbnail: nil))
-        precondition(denied.automatic == .manual && denied.canFinish && events.isEmpty)
+        denied.toggleAutomatic()
+        precondition(denied.showsPermissionAlert && settingsOpened == 0 && events.isEmpty)
+        denied.openControlSettings()
+        precondition(!denied.showsPermissionAlert && settingsOpened == 1 && denied.canToggle)
+        precondition(denied.progress?.height == region.height + 70 && events.isEmpty)
         allowed = true
+        denied.toggleAutomatic()
+        try await wait { events.count == 1 }
+        precondition(denied.automatic == .running && !denied.showsPermissionAlert)
+        denied.stop(keep: false)
+        events.removeAll()
+        print("PASS missing control access prompts on start and retry, Escape keeps the capture and settings are opt-in")
         window = CaptureWindow(id: 22, pid: 3, name: "Cover", frame: target.frame)
         let covered = ScrollCapture(region: region, target: target, mode: .automatic, driver: driver)
         covered.update(first)
-        precondition(covered.automatic == .windowChanged && events.isEmpty)
+        precondition(covered.automatic == .windowChanged && !covered.showsPermissionAlert && events.isEmpty)
         window = target
         update(region.height, .ready)
         precondition(capture.automatic == .running)

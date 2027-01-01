@@ -68,6 +68,7 @@ final class ScrollCapture: ObservableObject {
     private let startMode: ScrollMode
     private var transition: ScrollTransition?
     @Published private(set) var automatic: AutoScrollState = .manual
+    @Published var showsPermissionAlert = false
     @Published var showsPreview = false
     private var scrollTask: Task<Void, Never>?
     @Published private(set) var progress: ScrollProgress?
@@ -103,19 +104,37 @@ final class ScrollCapture: ObservableObject {
         // once, with the original pixels already stored by the stitcher.
         if previous == nil, startMode == .automatic, next.status == .ready {
             toggleAutomatic()
-        } else if let previous, next.height > previous.height, automatic != .running {
+        } else if let previous, next.height > previous.height, automatic != .running, !showsPermissionAlert {
             // Manual input can also take over after a stall or permission hint.
             automatic = .manual
         }
     }
 
-    private var canStartAutomatic: Bool { canFinish && progress?.status != .limit && progress?.status != .lost }
+    private var canStartAutomatic: Bool {
+        canFinish && !showsPermissionAlert && progress?.status != .limit && progress?.status != .lost
+    }
     var canToggle: Bool { automatic == .running ? canFinish : canStartAutomatic }
 
     private func pause(_ state: AutoScrollState) {
         scrollTask?.cancel()
         scrollTask = nil
+        if showsPermissionAlert { showsPermissionAlert = false }
         automatic = state
+    }
+
+    func handleEscape() {
+        if showsPermissionAlert { continueManually() }
+        else { stop(keep: false) }
+    }
+
+    func continueManually() {
+        pause(.manual)
+    }
+
+    func openControlSettings() {
+        guard !stopping, automatic == .permission else { return }
+        showsPermissionAlert = false
+        driver.openControlSettings()
     }
 
     func toggleAutomatic() {
@@ -132,7 +151,11 @@ final class ScrollCapture: ObservableObject {
         guard canStartAutomatic else { pause(.manual); return }
         let point = CGPoint(x: region.placement.midX, y: region.placement.midY)
         guard let target, driver.target(point) == target else { automatic = .windowChanged; return }
-        guard driver.authorize() else { automatic = .permission; return }
+        guard driver.hasControlAccess() else {
+            automatic = .permission
+            showsPermissionAlert = true
+            return
+        }
         if automatic != .running { automatic = .running }
         scrollTask = Task { [weak self] in
             while let self, !Task.isCancelled, self.canFinish, let before = self.progress {
@@ -196,7 +219,7 @@ final class ScrollCapture: ObservableObject {
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard let self, event.window === panel, !event.modifierFlags.contains(.command) else { return event }
             switch event.keyCode {
-            case 53: self.stop(keep: false)
+            case 53: self.handleEscape()
             case 36, 76: if !event.isARepeat { self.stop() }
             case 49: if !event.isARepeat { self.toggleAutomatic() }
             default: return event

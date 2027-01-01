@@ -90,9 +90,9 @@ open dist/OreoShot.app
 
 ### 自动滚动授权
 
-手动滚动只需屏幕录制权限。首次使用自动滚动时，OreoShot 会请求控制目标窗口的权限。点击控制栏上的「设置控制权限」，或打开「系统设置 → 隐私与安全」，根据系统版本找到对应的设置。
+手动滚动只需屏幕录制权限。选择「自动滚动」时，如果 OreoShot 还没有控制权限，会弹窗说明授权步骤。点「打开系统设置」，在「隐私与安全」中按以下步骤授权。也可以点「继续手动滚动」或按 <kbd>Esc</kbd> 关闭提示，保留当前长图。
 
-- **macOS 27.3 及以上**　打开「系统与 App 保护覆盖」，点「+」，在「最近请求」中选择 OreoShot。[Apple 的权限变更说明](https://developer.apple.com/cn/news/?id=oqng0zjk)
+- **macOS 27.3 及以上**　打开「系统与 App 保护覆盖」，选择 OreoShot。若未列出，点「+」从「最近请求」中添加。首次添加时，系统会让你选择 OreoShot 可控制的 App。点左下角的「覆盖系统保护」会允许 OreoShot 控制整台 Mac 和所有 App。若只需在部分 App 中自动滚动，点右下角的「选取 App」并选择这些 App。[Apple 的权限变更说明](https://developer.apple.com/cn/news/?id=oqng0zjk)
 - **macOS 27.0 至 27.2**　打开「设备控制和数据访问」，找到 OreoShot。
 - **macOS 26 及更早版本**　打开「辅助功能」，找到 OreoShot。
 

@@ -9,8 +9,11 @@ enum AutoScrollState {
 }
 
 struct ScrollDriver {
-    var authorize: @MainActor () -> Bool = {
-        CGPreflightPostEventAccess() || CGRequestPostEventAccess()
+    var hasControlAccess: @MainActor () -> Bool = { CGPreflightPostEventAccess() }
+    var openControlSettings: @MainActor () -> Void = {
+        // Register OreoShot in Recent Requests only after the user opts in.
+        _ = CGRequestPostEventAccess()
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
     var target: @MainActor (CGPoint) -> CaptureWindow? = { point in
         let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)

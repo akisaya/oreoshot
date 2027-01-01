@@ -227,20 +227,19 @@ struct ScrollHUD: View {
     private var progress: ScrollProgress? { capture.progress }
     private var running: Bool { capture.automatic == .running }
 
-    private var permissionPane: String {
-        if #available(macOS 27.3, *) { return "系统与 App 保护覆盖" }
-        if #available(macOS 27, *) { return "设备控制和数据访问" }
-        return "辅助功能"
-    }
-
-    private var permissionHelp: String {
-        let instruction: String
+    private var permissionInstructions: String {
         if #available(macOS 27.3, *) {
-            instruction = "点「+」，在「最近请求」中选择 OreoShot"
-        } else {
-            instruction = "允许 OreoShot 控制目标窗口"
+            return """
+            在「隐私与安全 → 系统与 App 保护覆盖」中选择 OreoShot。若未列出，点「+」从「最近请求」中添加。
+
+            在系统弹窗中点「覆盖系统保护」，允许控制整台 Mac 和所有 App。
+            若只授权部分 App，点「选取 App」。
+            """
         }
-        return "打开「\(permissionPane)」，\(instruction)。已授权仍无法滚动时，请先保存图片，再退出并重新打开 OreoShot。也可继续手动滚动。"
+        if #available(macOS 27, *) {
+            return "在「隐私与安全 → 设备控制和数据访问」中为 OreoShot 开启控制权限。"
+        }
+        return "在「隐私与安全性 → 辅助功能」中打开 OreoShot 旁边的开关。找不到 OreoShot 时，点「+」添加。"
     }
 
     private var status: (title: String, color: Color) {
@@ -290,15 +289,15 @@ struct ScrollHUD: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             if capture.automatic == .permission && progress?.status != .lost {
-                Button {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                } label: {
+                Button(action: capture.openControlSettings) {
                     HStack(spacing: 3) {
                         Text("设置控制权限")
                         Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
                     }.foregroundStyle(status.color)
                 }
-                .buttonStyle(.plain).help(permissionHelp).accessibilityHint(permissionHelp)
+                .buttonStyle(.plain)
+                .help(permissionInstructions + "已授权仍无法滚动时，请先保存图片，再退出并重新打开 OreoShot。也可继续手动滚动。")
+                .accessibilityHint(permissionInstructions)
             } else {
                 Text(status.title).foregroundStyle(.white)
             }
@@ -342,5 +341,11 @@ struct ScrollHUD: View {
         }
         .padding(.leading, 12).padding(.trailing, 7)
         .scrollBarBackground(compact: compact)
+        .alert("自动滚动需要控制权限", isPresented: $capture.showsPermissionAlert) {
+            Button("打开系统设置", action: capture.openControlSettings)
+            Button("继续手动滚动", role: .cancel, action: capture.continueManually)
+        } message: {
+            Text("\(permissionInstructions)\n\n授权后回到原窗口，点播放继续。")
+        }
     }
 }

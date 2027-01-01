@@ -81,7 +81,7 @@ final class Studio: ObservableObject {
     func start(presentEditor: @escaping () -> Void) {
         self.presentEditor = presentEditor
         hotKeys.onEscape = { [weak self] in
-            if let scrolling = self?.scrolling { scrolling.stop(keep: false) }
+            if let scrolling = self?.scrolling { scrolling.handleEscape() }
             else { self?.dismissHoveredPin(at: NSEvent.mouseLocation) }
         }
         for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
