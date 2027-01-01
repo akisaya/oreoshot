@@ -64,24 +64,3 @@ function showInstall() {
 }
 window.addEventListener("hashchange", showInstall);
 showInstall();
-
-// Keep a verified ZIP in the HTML when the API is offline or rate limited.
-async function latestRelease() {
-  const repo = "akisaya/oreoshot";
-  const response = await fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
-    credentials: "omit", referrerPolicy: "no-referrer"
-  });
-  if (!response.ok) return;
-  const { tag_name: tag, assets } = await response.json();
-  if (!/^v\d+\.\d+\.\d+$/.test(tag)) return;
-  const file = "OreoShot-" + tag.slice(1) + "-macOS-arm64.zip";
-  if (!assets.some(asset => asset.name === file && asset.state === "uploaded")) return;
-  const base = "https://github.com/" + repo + "/releases/";
-  const label = document.querySelector("[data-version]");
-  label.href = base + "tag/" + tag;
-  label.textContent = tag;
-  for (const link of document.querySelectorAll("[data-download]")) {
-    link.href = base + "download/" + tag + "/" + file;
-  }
-}
-latestRelease().catch(() => {});

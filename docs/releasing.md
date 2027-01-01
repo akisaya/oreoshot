@@ -7,9 +7,9 @@
 | 推送到 `main` | 只运行回归测试 |
 | 向 `main` 提交拉取请求 | 运行回归测试、打包检查和一次性证书试签 |
 | 在 Actions 里选择 Run workflow | 运行回归测试、打包检查和试签，在 Artifacts 下保留测试 ZIP 14 天 |
-| 推送与应用版本对应的标签，如 `v1.3.18` | 测试、打包和签名校验通过后，自动公开发布 GitHub Release，附带 arm64 ZIP 和 SHA-256 校验文件 |
+| 推送与应用版本对应的标签，如 `v1.3.18` | 测试、打包和签名校验通过后，自动发布 GitHub Release，附带 arm64 ZIP 和 SHA-256 校验文件，随后更新产品主页 |
 
-推送到 `main` 或向其提交拉取请求时，如果改动仅涉及 Markdown 文件、`docs/`、`site/` 或 `.github/workflows/pages.yml`，GitHub 会跳过 macOS 工作流。混合提交仍按上表执行。版本标签和手动运行不受路径过滤影响。
+推送到 `main` 或向其提交拉取请求时，如果改动仅涉及 Markdown 文件、`docs/`、`site/`、`Scripts/build-pages.py` 或 `.github/workflows/pages.yml`，GitHub 会跳过 macOS 工作流。混合提交仍按上表执行。版本标签和手动运行不受路径过滤影响。
 
 下载 [Actions 测试包](https://github.com/akisaya/oreoshot/actions/workflows/macos.yml) 需要登录 GitHub。面向普通用户分发时，请使用已公开的 [Releases](https://github.com/akisaya/oreoshot/releases)。
 
@@ -17,7 +17,11 @@
 
 [产品主页](https://akisaya.github.io/oreoshot/) 的静态文件放在 [`site/`](../site/)，使用指南和维护文档放在 `docs/`。在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` 即可[本地预览](http://127.0.0.1:8000/)。
 
-仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。[Pages 工作流](../.github/workflows/pages.yml) 在 `main` 上的 `site/` 或工作流自身变更时发布，也可在 Actions 中手动运行。发布内容仅包含 `site/` 下的静态文件，单独更新 Markdown 文档无需重新部署。
+仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。标签发版成功或直接在 GitHub 发布正式版后，`refresh-pages` 会在 `main` 上触发 [Pages 工作流](../.github/workflows/pages.yml)。修改 `main` 上的 `site/`、[构建脚本](../Scripts/build-pages.py) 或 Pages 工作流也会重新部署。
+
+Pages 从 GitHub 读取最新正式版，确认对应的 arm64 ZIP 已上传后，将版本号和两处下载直链写入发布的 HTML。无需修改源码中的版本链接。本地预览时，下载按钮指向最新发布页。
+
+直接在 GitHub 发版时，请先上传 ZIP 再发布。若版本号或安装包校验失败，官网保留上次成功部署的内容。修复后可在 [Pages 运行记录](https://github.com/akisaya/oreoshot/actions/workflows/pages.yml) 选择 **Run workflow**，从 `main` 重新部署。
 
 ## 发布一个版本
 

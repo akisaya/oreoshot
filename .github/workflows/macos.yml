@@ -9,10 +9,13 @@ on:
       - '**.md'
       - 'docs/**'
       - 'site/**'
+      - 'Scripts/build-pages.py'
       - '.github/workflows/pages.yml'
   pull_request:
     branches: [main]
     paths-ignore: *docs-and-site
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +23,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'release'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -73,3 +77,20 @@ jobs:
             --title "OreoShot $GITHUB_REF_NAME" --generate-notes \
             --notes "适用于搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。下载下方的 OreoShot ZIP，解压后将应用移至「应用程序」。此版本未经 Apple 公证，请先阅读[安装与授权](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#安装与授权)。" \
             dist/release/*.zip dist/release/*.sha256
+
+  refresh-pages:
+    # Releases created with GITHUB_TOKEN don't trigger the release event.
+    # Also handle stable releases published directly on GitHub.
+    needs: release
+    if: >-
+      ${{ !cancelled() && (needs.release.result == 'success' ||
+          (github.event_name == 'release' && !github.event.release.prerelease)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger the Pages workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/dispatches" -f ref=main
