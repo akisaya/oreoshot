@@ -1,0 +1,21 @@
+site/sitemap.xml
+  s_0412197e0ee55b::t_13d5079334e105 1-6
+docs/releasing.md
+  s_0412197e0ee55b::t_13d5079334e105 22-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "041649577e8ec3b0f138762d59a18d64cba7d29a",
+  "prompts": {},
+  "sessions": {
+    "s_0412197e0ee55b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d19d-ce40-7022-bff9-0aad53235538",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
