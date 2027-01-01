@@ -1,5 +1,6 @@
 """Render site/index.html from a GitHub releases/latest response on stdin."""
 
+import argparse
 import hashlib
 import json
 import re
@@ -8,9 +9,10 @@ from pathlib import Path
 
 SITE = Path(__file__).resolve().parents[1] / "site"
 RELEASES = "https://github.com/akisaya/oreoshot/releases"
+PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 
 
-def render(release):
+def release_values(release):
     tag = release["tag_name"]
     if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise SystemExit(f"Expected a published stable release, got {tag!r}")
@@ -26,14 +28,19 @@ def render(release):
     ):
         raise SystemExit(f"No completed upload for {filename}")
 
+    return {"DOWNLOAD_URL": download, "RELEASE_URL": f"{RELEASES}/tag/{tag}", "VERSION": tag}
+
+
+def render(values):
     html = (SITE / "index.html").read_text(encoding="utf-8")
-    # Local previews link to the latest release until Pages verifies the ZIP.
-    button = f'data-download href="{RELEASES}/latest"'
-    label = f'data-version href="{RELEASES}/latest">最新版</a>'
-    if html.count(button) != 2 or html.count(label) != 1:
-        raise SystemExit("Expected two download buttons and one version label in site/index.html")
-    html = html.replace(button, f'data-download href="{download}"')
-    html = html.replace(label, f'data-version href="{RELEASES}/tag/{tag}">{tag}</a>')
+    names = set(PLACEHOLDER.findall(html))
+    if unknown := names - values.keys():
+        raise SystemExit(f"Unknown placeholders in site/index.html: {', '.join(sorted(unknown))}")
+    if missing := values.keys() - names:
+        raise SystemExit(f"Missing placeholders in site/index.html: {', '.join(sorted(missing))}")
+    html = PLACEHOLDER.sub(lambda match: values[match[1]], html)
+    if "{{" in html:
+        raise SystemExit("Unclosed placeholder in site/index.html")
 
     # Version scripts and styles, keeping the query before each SVG fragment.
     for name, suffix in (("icons.svg", "#"), ("style.css", '"'), ("site.js", '"')):
@@ -43,4 +50,11 @@ def render(release):
 
 
 if __name__ == "__main__":
-    sys.stdout.write(render(json.load(sys.stdin)))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preview", action="store_true", help="Use the latest release page for offline previews")
+    if parser.parse_args().preview:
+        latest = f"{RELEASES}/latest"
+        values = {"DOWNLOAD_URL": latest, "RELEASE_URL": latest, "VERSION": "最新版"}
+    else:
+        values = release_values(json.load(sys.stdin))
+    sys.stdout.write(render(values))

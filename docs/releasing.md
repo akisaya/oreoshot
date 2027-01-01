@@ -15,13 +15,28 @@
 
 ## 发布产品主页
 
-[产品主页](https://akisaya.github.io/oreoshot/) 的静态文件放在 [`site/`](../site/)，使用指南和维护文档放在 `docs/`。在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` 即可[本地预览](http://127.0.0.1:8000/)。
+[产品主页](https://akisaya.github.io/oreoshot/) 的模板和静态文件放在 [`site/`](../site/)，使用指南和维护文档放在 `docs/`。
 
 仓库的 **Settings → Pages → Source** 选择 **GitHub Actions**。标签发版成功或直接在 GitHub 发布正式版后，`refresh-pages` 会在 `main` 上触发 [Pages 工作流](../.github/workflows/pages.yml)。修改 `main` 上的 `site/`、[构建脚本](../Scripts/build-pages.py) 或 Pages 工作流也会重新部署。
 
-Pages 从 GitHub 读取最新正式版，确认对应的 arm64 ZIP 已上传后，将版本号和两处下载直链写入发布的 HTML。无需修改源码中的版本链接。本地预览时，下载按钮指向最新发布页。
+Pages 读取最新正式版，校验版本号、arm64 ZIP 的文件名、上传状态、大小和下载地址，再替换 [首页模板](../site/index.html) 中的占位符。每种占位符至少保留一处，可以重复使用，标签、属性顺序和按钮数量均可调整。
+
+| 占位符 | 发布时的内容 |
+| --- | --- |
+| `{{DOWNLOAD_URL}}` | 已校验的 arm64 ZIP 下载直链 |
+| `{{RELEASE_URL}}` | 对应版本的 GitHub Release 页面地址 |
+| `{{VERSION}}` | 带 `v` 前缀的版本号 |
 
 直接在 GitHub 发版时，请先上传 ZIP 再发布。若版本号或安装包校验失败，官网保留上次成功部署的内容。修复后可在 [Pages 运行记录](https://github.com/akisaya/oreoshot/actions/workflows/pages.yml) 选择 **Run workflow**，从 `main` 重新部署。
+
+在仓库根目录运行以下命令即可[本地预览](http://127.0.0.1:8000/)。`--preview` 无需访问 GitHub，版本显示为「最新版」，下载按钮指向最新发布页。修改模板后重新生成预览即可。
+
+```sh
+mkdir -p .build/site-preview
+cp -R site/. .build/site-preview/
+python3 Scripts/build-pages.py --preview > .build/site-preview/index.html
+python3 -m http.server 8000 --bind 127.0.0.1 --directory .build/site-preview
+```
 
 ## 发布一个版本
 
