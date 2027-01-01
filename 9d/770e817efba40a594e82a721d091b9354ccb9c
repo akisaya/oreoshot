@@ -1,0 +1,29 @@
+Scripts/build-pages.py
+  s_0412197e0ee55b::t_ea1e64a0ae7ea4 1-6,8-20,25-38,40,42-46
+  s_0412197e0ee55b::t_8b9f32e2cb5681 7,21-24,39,41
+docs/releasing.md
+  s_0412197e0ee55b::t_8b9f32e2cb5681 10,12,20-24
+.github/workflows/macos.yml
+  s_0412197e0ee55b::t_8b9f32e2cb5681 85-87,93
+  s_0412197e0ee55b::t_d556f2cd2bdab5 12,17-18,26,80-84,88-92,94-96
+.github/workflows/pages.yml
+  s_0412197e0ee55b::t_ea1e64a0ae7ea4 8,28-31,33-34
+site/index.html
+  s_0412197e0ee55b::t_7d741c358619c6 56,59,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "9d770e817efba40a594e82a721d091b9354ccb9c",
+  "prompts": {},
+  "sessions": {
+    "s_0412197e0ee55b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d19d-ce40-7022-bff9-0aad53235538",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
