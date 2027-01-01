@@ -1,4 +1,3 @@
-import Accelerate
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -240,22 +239,57 @@ final class ScrollStitcher {
     func preview() -> CGImage? {
         guard height > 0 else { return nil }
         // Bound work for very long documents and keep the newest joins legible.
-        // Scaling reads the existing BGRA buffer, never a full-size copy.
+        // A stratified 4x4 sample grid is smooth enough for a thumbnail and its
+        // cost depends on the output size (<=288x1120), never the Retina frame.
         let rows = min(height, width * 6)
         let scale = min(1, 288 / Double(width), 1120 / Double(rows))
         let w = max(1, Int(Double(width) * scale)), h = max(1, Int(Double(rows) * scale))
-        var data = Data(count: w * h * 4)
-        let error = pixels.withUnsafeBytes { source in
-            data.withUnsafeMutableBytes { destination in
-                let start = source.baseAddress!.advanced(by: (height - rows) * rowBytes)
-                var input = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: start), height: vImagePixelCount(rows),
-                                          width: vImagePixelCount(width), rowBytes: rowBytes)
-                var output = vImage_Buffer(data: destination.baseAddress, height: vImagePixelCount(h),
-                                           width: vImagePixelCount(w), rowBytes: w * 4)
-                return vImageScale_ARGB8888(&input, &output, nil, vImage_Flags(kvImageNoFlags))
+        let n = 4
+        let start = height - rows
+        var xs = [Int](repeating: 0, count: w * n)
+        for ox in 0..<w {
+            let low = ox * width / w
+            let high = max(low + 1, (ox + 1) * width / w)
+            for s in 0..<n {
+                xs[ox * n + s] = min(high - 1, width - 1, low + (high - low) * (2 * s + 1) / (2 * n))
             }
         }
-        guard error == kvImageNoError else { return nil }
+        var ys = [Int](repeating: 0, count: h * n)
+        for oy in 0..<h {
+            let low = start + oy * rows / h
+            let high = max(low + 1, start + (oy + 1) * rows / h)
+            for s in 0..<n {
+                let y = min(high - 1, height - 1, low + (high - low) * (2 * s + 1) / (2 * n))
+                ys[oy * n + s] = y * width
+            }
+        }
+        var data = Data(count: w * h * 4)
+        let ok = pixels.withUnsafeBytes { source -> Bool in
+            guard let base = source.baseAddress?.assumingMemoryBound(to: UInt32.self) else { return false }
+            return data.withUnsafeMutableBytes { destination in
+                guard let out = destination.baseAddress?.assumingMemoryBound(to: UInt32.self) else { return false }
+                for oy in 0..<h {
+                    let yBase = oy * n
+                    for ox in 0..<w {
+                        let xBase = ox * n
+                        var b = 0, g = 0, r = 0
+                        for sy in 0..<n {
+                            let row = base + ys[yBase + sy]
+                            for sx in 0..<n {
+                                let pixel = row[xs[xBase + sx]]
+                                b += Int(pixel & 255)
+                                g += Int((pixel >> 8) & 255)
+                                r += Int((pixel >> 16) & 255)
+                            }
+                        }
+                        out[oy * w + ox] = 0xff00_0000
+                            | ((UInt32(r) >> 4) << 16) | ((UInt32(g) >> 4) << 8) | (UInt32(b) >> 4)
+                    }
+                }
+                return true
+            }
+        }
+        guard ok else { return nil }
         return image(data, width: w, height: h)
     }
 }

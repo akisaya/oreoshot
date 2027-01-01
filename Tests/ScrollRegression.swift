@@ -69,6 +69,17 @@ extension Regression {
         try check(stitcher, start: 400, end: 704)
         let thumb = stitcher.preview()!
         precondition(thumb.width <= 288 && thumb.height <= 1120)
+        // Preview keeps the top-down orientation and stays opaque.
+        let colors = try ScrollStitcher(width: 300, height: 400)
+        let halves = scrollBuffer(width: 300, height: 400) { _, y in y < 200 ? 0xff0000ee : 0xffee0000 }
+        let first = try colors.append(halves)
+        precondition(first == .ready)
+        let sample = colors.preview()!
+        let raw = sample.dataProvider!.data!
+        let samplePixels = UnsafeRawPointer(CFDataGetBytePtr(raw)!).assumingMemoryBound(to: UInt32.self)
+        precondition(sample.width == 288 && sample.height == 384)
+        precondition(samplePixels[0] == 0xff0000ee
+                     && samplePixels[(sample.height - 1) * sample.width] == 0xffee0000)
         print("PASS pixel-exact downward joins, pinned header/footer, ignored backtracking, gap and recovery")
 
         let capped = try ScrollStitcher(width: w, height: h, pixelLimit: w * (h + 51))
