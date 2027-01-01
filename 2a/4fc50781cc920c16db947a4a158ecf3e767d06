@@ -1,0 +1,24 @@
+Scripts/build-pages.py
+  s_0412197e0ee55b::t_79a3a92e5f7d37 3,15,31-34,36-41,53-60
+  s_0412197e0ee55b::t_e9b6d7dc3feee8 12,42-43
+site/index.html
+  s_0412197e0ee55b::t_7a5da6e0d279d6 56,59,216
+docs/releasing.md
+  s_0412197e0ee55b::t_a4f726be782ab2 18,22-28,32-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "2a4fc50781cc920c16db947a4a158ecf3e767d06",
+  "prompts": {},
+  "sessions": {
+    "s_0412197e0ee55b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d19d-ce40-7022-bff9-0aad53235538",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
