@@ -2,21 +2,19 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Shortcut: UInt32, CaseIterable, Codable {
-    case capture = 1, pinClipboard, togglePins, pickColor
+    // Raw values are saved in preferences and used as Carbon hot key IDs.
+    case capture = 1, full = 5, scroll = 6, record = 7
+    case pinClipboard = 2, togglePins = 3, pickColor = 4
+
     var title: String {
         switch self {
         case .capture: "区域截图"
+        case .full: "全屏截图"
+        case .scroll: "长截图"
+        case .record: "录屏"
         case .pinClipboard: "剪贴板贴图"
         case .togglePins: "显示或隐藏全部贴图"
         case .pickColor: "拾色器"
-        }
-    }
-    var key: UInt32 {
-        switch self {
-        case .capture: UInt32(kVK_ANSI_2)
-        case .pinClipboard: UInt32(kVK_ANSI_3)
-        case .togglePins: UInt32(kVK_ANSI_4)
-        case .pickColor: UInt32(kVK_ANSI_5)
         }
     }
 }
@@ -101,13 +99,16 @@ struct KeyCombo: Equatable, Codable {
 }
 
 struct ShortcutSettings: Codable, Equatable {
+    // Older builds use this marker to leave an unassigned picker shortcut alone.
     private var schemaVersion = 2
     var values: [Shortcut: KeyCombo]
     var enabled = true
     var disabled: Set<Shortcut> = []
 
-    static let standard = ShortcutSettings(values: Dictionary(uniqueKeysWithValues:
-        Shortcut.allCases.map { ($0, KeyCombo(code: $0.key, mask: UInt32(controlKey | cmdKey))) }))
+    static let standard = ShortcutSettings(values: [
+        .capture: kVK_ANSI_2,
+        .pinClipboard: kVK_ANSI_3
+    ].mapValues { KeyCombo(code: UInt32($0), mask: UInt32(controlKey | cmdKey)) })
 
     init(values: [Shortcut: KeyCombo]) {
         self.values = values
@@ -119,14 +120,6 @@ struct ShortcutSettings: Codable, Equatable {
         // Earlier versions stored just the assigned keys, including custom and cleared bindings.
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         disabled = try container.decodeIfPresent(Set<Shortcut>.self, forKey: .disabled) ?? []
-        // Only assign the new default to older configurations. A missing binding
-        // in a newer file means the user deliberately cleared it.
-        let version = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
-        if version < 2, values[.pickColor] == nil,
-           values.keys.contains(where: { !disabled.contains($0) }),
-           let combo = Self.standard.values[.pickColor], !values.values.contains(combo) {
-            values[.pickColor] = combo
-        }
     }
 
     func activeCombo(for action: Shortcut) -> KeyCombo? {

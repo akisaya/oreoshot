@@ -625,17 +625,22 @@ private struct Preferences: View {
                 ForEach(Shortcut.allCases, id: \.self) { key in
                     let editing = studio.editingShortcut == key
                     let combo = studio.shortcuts.values[key]
-                    let enabled = combo != nil && !studio.shortcuts.disabled.contains(key)
+                    let disabled = studio.shortcuts.disabled.contains(key)
                     HStack {
-                        Toggle(key.title, isOn: Binding(get: { enabled }, set: { studio.setShortcutEnabled(key, $0) }))
-                            .toggleStyle(.checkbox).disabled(combo == nil)
+                        Toggle(key.title, isOn: Binding(
+                            get: { combo == nil ? editing : !disabled },
+                            set: { enabled in
+                                if combo == nil { studio.editShortcut(key) }
+                                else { studio.setShortcutEnabled(key, enabled) }
+                            }
+                        )).toggleStyle(.checkbox)
                         Spacer()
                         if studio.unavailable.contains(key) { Text("已占用").font(.caption).foregroundStyle(.orange) }
                         Button { studio.editShortcut(key) } label: {
                             Text(editing ? "请按快捷键" : combo?.label ?? "未设置")
                                 .font(.system(size: 13, weight: .medium)).frame(width: 100, height: 29)
                         }.buttonStyle(ActionStyle(outline: true, selected: editing))
-                            .opacity(studio.shortcuts.enabled ? (enabled || editing ? 1 : 0.65) : 0.4)
+                            .opacity(studio.shortcuts.enabled ? (disabled && !editing ? 0.65 : 1) : 0.4)
                             .accessibilityLabel("修改" + key.title + "快捷键")
                     }
                 }
@@ -659,8 +664,15 @@ private struct Preferences: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
-                Text("OreoShot  " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("OreoShot  " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 14) {
+                        Link("产品主页", destination: URL(string: "https://akisaya.github.io/oreoshot/")!)
+                        Link("GitHub", destination: URL(string: "https://github.com/akisaya/oreoshot")!)
+                    }
+                    .font(.callout)
+                }
                 Spacer()
                 Button("退出应用") { NSApp.terminate(nil) }
             }

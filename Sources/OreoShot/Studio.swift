@@ -92,17 +92,20 @@ final class Studio: ObservableObject {
         }
         hotKeys.trigger = { [weak self] key in
             guard let self, self.editingShortcut == nil, self.shortcuts.activeCombo(for: key) != nil else { return }
-            if let recording = self.recording, key == .capture {
+            if let recording = self.recording, key == .capture || key == .record {
                 if recording.started != nil { recording.stop() }
                 return
             }
-            if let scrolling = self.scrolling, key == .capture {
+            if let scrolling = self.scrolling, key == .capture || key == .scroll {
                 scrolling.stop()
                 return
             }
             guard !self.busy, NSApp.modalWindow == nil, self.window?.attachedSheet == nil else { return }
             switch key {
             case .capture: self.capture()
+            case .full: self.capture(.full)
+            case .scroll: self.capture(.scroll)
+            case .record: self.capture(.record)
             case .pinClipboard: self.clipboard(pin: true)
             case .togglePins: self.togglePins()
             case .pickColor: self.pickColor()

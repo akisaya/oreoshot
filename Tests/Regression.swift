@@ -1281,10 +1281,10 @@ struct Regression {
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         var settings = ShortcutSettings.load(store)
-        precondition(settings.values[.capture]?.label == "⌃⌘2")
-        precondition(settings.activeCombo(for: .pickColor)?.label == "⌃⌘5")
-        precondition(settings.conflict(settings.values[.pickColor]!, for: .capture) != nil)
-        precondition(settings.conflict(settings.values[.togglePins]!, for: .capture) != nil)
+        let unassigned: [Shortcut] = [.full, .scroll, .record, .togglePins, .pickColor]
+        precondition([Shortcut.capture, .pinClipboard, .togglePins, .pickColor].map(\.rawValue) == [1, 2, 3, 4])
+        precondition(settings.values.mapValues(\.label) == [.capture: "⌃⌘2", .pinClipboard: "⌃⌘3"])
+        precondition(unassigned.allSatisfy { settings.activeCombo(for: $0) == nil })
         func combination(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> KeyCombo? {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 2,
                                          windowNumber: 0, context: nil, characters: "s", charactersIgnoringModifiers: "s",
@@ -1308,19 +1308,21 @@ struct Regression {
         print("PASS native menu shortcuts for defaults, shifted letters, function keys, arrows, return, tab and space")
         settings.values[.capture] = custom
         settings.values[.pinClipboard] = nil
-        settings.values[.pickColor] = nil
         struct PreviousSettings: Encodable { let values: [Shortcut: KeyCombo] }
-        let pickerKey = ShortcutSettings.standard.values[.pickColor]!
-        let occupied = try! JSONEncoder().encode(PreviousSettings(values: [.capture: pickerKey]))
-        store.set(occupied, forKey: "globalShortcuts")
-        precondition(ShortcutSettings.load(store).values == [.capture: pickerKey])
-        settings.save(store)
-        precondition(ShortcutSettings.load(store).values[.pickColor] == nil)
         let previous = try! JSONEncoder().encode(PreviousSettings(values: settings.values))
         store.set(previous, forKey: "globalShortcuts")
-        settings.values[.pickColor] = pickerKey
         precondition(ShortcutSettings.load(store) == settings)
-        print("PASS picker shortcut migration, existing assignments and explicitly cleared bindings")
+        let toggleKey = combination(21, [.control, .command])!
+        let pickerKey = combination(23, [.control, .command])!
+        precondition(settings.conflict(toggleKey, for: .capture) == nil)
+        precondition(settings.conflict(pickerKey, for: .capture) == nil)
+        settings.values[.togglePins] = toggleKey
+        settings.values[.pickColor] = pickerKey
+        settings.save(store)
+        precondition(ShortcutSettings.load(store) == settings)
+        precondition(settings.conflict(toggleKey, for: .capture) != nil)
+        precondition(settings.conflict(pickerKey, for: .capture) != nil)
+        print("PASS optional pin visibility and picker shortcuts, legacy omissions and saved bindings")
         let studio = Studio(shortcutStore: store)
         studio.setShortcutEnabled(.capture, false)
         precondition(studio.shortcutLabel(.capture).isEmpty && !studio.unavailable.contains(.capture))
@@ -1352,10 +1354,29 @@ struct Regression {
         precondition(ShortcutSettings.load(store) == settings)
         store.removeObject(forKey: "globalShortcuts")
         store.set(2, forKey: "hotKeys")
-        precondition(ShortcutSettings.load(store).values[.capture]?.label == "⌥⇧2")
+        let legacy = ShortcutSettings.load(store)
+        precondition(legacy.values[.capture]?.label == "⌥⇧2")
+        precondition(unassigned.allSatisfy { legacy.values[$0] == nil })
         store.set(3, forKey: "hotKeys")
         precondition(ShortcutSettings.load(store).values.isEmpty)
         print("PASS one default shortcut group, conflict detection, recording, clearing and persistence")
+
+        var assigned = ShortcutSettings.standard
+        assigned.values[.full] = f1
+        assigned.values[.scroll] = custom
+        assigned.values[.record] = combination(15, [.option, .control])
+        assigned.values[.togglePins] = toggleKey
+        assigned.values[.pickColor] = pickerKey
+        assigned.disabled.insert(.scroll)
+        assigned.save(store)
+        let restored = Studio(shortcutStore: store)
+        precondition(restored.shortcutLabel(.full) == "F1" && restored.shortcutLabel(.record) == "⌃⌥R")
+        precondition(restored.shortcutLabel(.scroll).isEmpty && restored.shortcuts.values[.scroll] == custom)
+        precondition(restored.shortcuts.conflict(f1, for: .record) == "已用于「全屏截图」")
+        restored.restoreShortcuts()
+        precondition(ShortcutSettings.load(store) == .standard)
+        precondition(unassigned.allSatisfy { restored.shortcuts.values[$0] == nil })
+        print("PASS optional shortcuts, persistence, conflicts and reset to two defaults")
     }
 
     @MainActor

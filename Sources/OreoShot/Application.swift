@@ -180,8 +180,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === status?.menu else { return }
         menu.removeAllItems()
-        func add(_ name: String, _ action: Selector, key: Shortcut? = nil) {
-            let combo = key.flatMap(studio.activeShortcut)
+        func add(_ name: String, _ action: Selector, key: Shortcut? = nil, fallback: Shortcut? = nil) {
+            let combo = key.flatMap(studio.activeShortcut) ?? fallback.flatMap(studio.activeShortcut)
             let item = menu.addItem(withTitle: name, action: action, keyEquivalent: combo?.menuKeyEquivalent ?? "")
             item.target = self
             if let combo {
@@ -191,20 +191,20 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         if studio.recording != nil {
-            add("停止并保存录屏", #selector(stopRecording), key: .capture)
+            add("停止并保存录屏", #selector(stopRecording), key: .record, fallback: .capture)
             return
         }
         if studio.scrolling != nil {
-            add("完成长截图", #selector(finishScroll), key: .capture)
+            add("完成长截图", #selector(finishScroll), key: .scroll, fallback: .capture)
             add("取消长截图", #selector(cancelScroll))
             return
         }
         add("区域截图", #selector(region), key: .capture)
-        add("长截图", #selector(scroll))
-        add("全屏截图", #selector(full))
+        add("长截图", #selector(scroll), key: .scroll)
+        add("全屏截图", #selector(full), key: .full)
         add("剪贴板贴图", #selector(pinClipboard), key: .pinClipboard)
         add("拾色器", #selector(pickColor), key: .pickColor)
-        add("录屏", #selector(record))
+        add("录屏", #selector(record), key: .record)
         if !studio.pins.isEmpty {
             add(studio.pinsHidden ? "显示全部贴图" : "隐藏全部贴图", #selector(togglePins), key: .togglePins)
             add("关闭全部贴图 (\(studio.pins.count))", #selector(closePins))
