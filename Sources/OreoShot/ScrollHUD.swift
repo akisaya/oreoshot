@@ -123,6 +123,7 @@ final class ScrollPanel: NSPanel {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.level = .statusBar
+            panel.identifier = .captureOverlay
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         }
         preview.ignoresMouseEvents = true

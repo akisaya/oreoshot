@@ -1759,9 +1759,15 @@ struct Regression {
         let latest = studio.pins.last!
         precondition(studio.pins.count == 2 && old.isVisible && old.frame == latest.frame)
         try await waitForFront(latest)
+        try await studio.captureSelection(restoreEditor: false, includeOwnWindows: true) {
+            precondition(old.isVisible)
+            return .cancelled
+        }
+        precondition(old.isVisible)
         studio.dismissHoveredPin(at: point)
         precondition(studio.pins.count == 1 && studio.pins.first === old)
         print("PASS capture restores prior visibility and places a new pin above an overlapping old pin")
+        print("PASS keeping OreoShot windows keeps pins visible through capture")
     }
 
     static func testClips() async throws {

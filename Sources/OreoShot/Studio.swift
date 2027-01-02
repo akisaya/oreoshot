@@ -50,6 +50,10 @@ final class Studio: ObservableObject {
     @Published var showCursor = UserDefaults.standard.bool(forKey: "showCursor") {
         didSet { UserDefaults.standard.set(showCursor, forKey: "showCursor") }
     }
+    // Off by default so OreoShot's own editor and settings can be captured.
+    @Published var hideOwnWindowsDuringCapture = UserDefaults.standard.bool(forKey: "hideOwnWindowsDuringCapture") {
+        didSet { UserDefaults.standard.set(hideOwnWindowsDuringCapture, forKey: "hideOwnWindowsDuringCapture") }
+    }
     private var toastTask: Task<Void, Never>?
     private let loginItem: LoginItemService
     @Published private(set) var loginStatus: SMAppService.Status = .notRegistered
@@ -397,11 +401,13 @@ final class Studio: ObservableObject {
         guard !displays.isEmpty else { return }
         colorPicker.dismissConfirmation()
         let pointer = NSEvent.mouseLocation
-        if settingsPanel?.isVisible == true { settingsPanel?.close() }
+        let hideOwnWindows = hideOwnWindowsDuringCapture
+        let includeOwnWindows = !hideOwnWindows
+        if hideOwnWindows, settingsPanel?.isVisible == true { settingsPanel?.close() }
         popover = nil
         editor.canvas?.commitText()
         busy = true
-        let restore = window?.isVisible == true && window?.isMiniaturized == false
+        let restore = hideOwnWindows && window?.isVisible == true && window?.isMiniaturized == false
         // A successful capture can close the editor and clear self.window.
         // Restore the animation on the same window before it is reused.
         Task { [self, window] in
@@ -415,18 +421,28 @@ final class Studio: ObservableObject {
             do {
                 let cursor = showCursor
                 let readScreens: CaptureSession.ReadScreens = { displays in
-                    try await CaptureDisplay.snapshots(displays, cursor: cursor)
+                    try await CaptureDisplay.snapshots(displays, cursor: cursor, includeOwnWindows: includeOwnWindows)
                 }
                 if kind == .full {
-                    guard let display = displays.first(where: { $0.frame.containsScreenPoint(pointer) }),
-                          let image = try await readScreens([display])[display.id] else { throw CaptureError.display }
+                    guard let display = displays.first(where: { $0.frame.containsScreenPoint(pointer) }) else {
+                        throw CaptureError.display
+                    }
+                    let image: CGImage = try await {
+                        let visiblePins = includeOwnWindows ? [] : pins.filter(\.isVisible)
+                        visiblePins.forEach { $0.orderOut(nil) }
+                        defer { visiblePins.forEach { $0.orderFrontRegardless() } }
+                        guard let image = try await readScreens([display])[display.id] else { throw CaptureError.display }
+                        return image
+                    }()
                     deliver(Shot("全屏截图", photo: Photo(image), placement: display.frame), to: .edit)
                     return
                 }
-                try await captureSelection(restoreEditor: restore) {
+                try await captureSelection(restoreEditor: restore, includeOwnWindows: includeOwnWindows) {
                     await withCheckedContinuation { continuation in
                         session.show(displays, recording: kind == .record ? .defaultFormat : nil, scrolling: kind == .scroll,
-                                     readScreens: readScreens) { continuation.resume(returning: $0) }
+                                     includeOwnWindows: includeOwnWindows, readScreens: readScreens) {
+                            continuation.resume(returning: $0)
+                        }
                     }
                 }
             } catch {
@@ -442,22 +458,25 @@ final class Studio: ObservableObject {
         }
     }
 
-    func captureSelection(restoreEditor: Bool, select: () async -> CaptureOutcome) async throws {
+    func captureSelection(restoreEditor: Bool, includeOwnWindows: Bool = false,
+                          select: () async -> CaptureOutcome) async throws {
         let outcome: CaptureOutcome
         var longShot: Shot?
         var interrupted = false
         do {
-            // Keep existing pins hidden through live capture, then restore them
-            // before delivery so a new pin lands above every previous pin.
-            let visiblePins = pins.filter(\.isVisible)
+            // Hide existing pins only when "hide OreoShot windows" is enabled,
+            // and restore them before delivery so a new pin lands above every
+            // previous pin. Otherwise pins stay visible and are captured.
+            let visiblePins = includeOwnWindows ? [] : pins.filter(\.isVisible)
             visiblePins.forEach { $0.orderOut(nil) }
             defer { visiblePins.forEach { $0.orderFrontRegardless() } }
             outcome = await select()
             if case .record(let region, let format) = outcome {
                 guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
-                try await recordClip(region, format: format)
+                try await recordClip(region, format: format, includeOwnWindows: includeOwnWindows)
             } else if case .scroll(let region, let target, let mode, let transition) = outcome {
-                let controller = ScrollCapture(region: region, target: target, mode: mode, transition: transition)
+                let controller = ScrollCapture(region: region, target: target, mode: mode, transition: transition,
+                                               includeOwnWindows: includeOwnWindows)
                 scrolling = controller
                 defer { scrolling = nil }
                 if let image = try await controller.run() {
@@ -490,7 +509,7 @@ final class Studio: ObservableObject {
         return stem + "." + suffix
     }
 
-    private func recordClip(_ region: CaptureRegion, format: RecordingFormat) async throws {
+    private func recordClip(_ region: CaptureRegion, format: RecordingFormat, includeOwnWindows: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -500,7 +519,9 @@ final class Studio: ObservableObject {
         do {
             recording = controller
             defer { recording = nil }
-            guard try await controller.run(url: file, makeFilter: region.filter) else { return }
+            guard try await controller.run(url: file, makeFilter: {
+                try await region.filter(includeOwnWindows: includeOwnWindows)
+            }) else { return }
         }
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSSavePanel()

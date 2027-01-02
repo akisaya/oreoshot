@@ -232,6 +232,13 @@ open dist/OreoShot.app
 </details>
 
 <details>
+<summary><strong>如何截取 OreoShot 自己的编辑器和设置窗口？</strong></summary>
+
+默认情况下，截图和录屏不会隐藏 OreoShot 的编辑器、设置窗口和桌面贴图，可以直接框选或全屏截取它们。如需恢复为捕捉前自动收起这些窗口，在「设置」中勾选「捕捉时隐藏 OreoShot 自身窗口」。
+
+</details>
+
+<details>
 <summary><strong>构建、签名与测试</strong></summary>
 
 OreoShot 使用 SwiftUI、AppKit、ScreenCaptureKit 和 AVFoundation，无第三方运行时依赖。

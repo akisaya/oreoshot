@@ -63,6 +63,7 @@ private final class ScrollOutput: NSObject, SCStreamOutput, SCStreamDelegate, @u
 @MainActor
 final class ScrollCapture: ObservableObject {
     let region: CaptureRegion
+    private let includeOwnWindows: Bool
     private let driver: ScrollDriver
     private let target: CaptureWindow?
     private let startMode: ScrollMode
@@ -79,12 +80,14 @@ final class ScrollCapture: ObservableObject {
     var canFinish: Bool { progress != nil && !stopping }
 
     init(region: CaptureRegion, target: CaptureWindow?, mode: ScrollMode,
-         transition: ScrollTransition? = nil, driver: ScrollDriver = ScrollDriver()) {
+         transition: ScrollTransition? = nil, includeOwnWindows: Bool = false,
+         driver: ScrollDriver = ScrollDriver()) {
         startMode = mode
         self.target = target
         self.region = region
-        self.transition = transition
+        self.includeOwnWindows = includeOwnWindows
         self.driver = driver
+        self.transition = transition
         transition?.onCancel { [weak self] in self?.stop(keep: false) }
     }
 
@@ -247,7 +250,7 @@ final class ScrollCapture: ObservableObject {
 
         // Build the display exclusion filter after ordering the HUD. Even
         // the fallback that excludes individual windows will omit all panels.
-        let filter = try await region.filter()
+        let filter = try await region.filter(includeOwnWindows: includeOwnWindows)
         if stopping {
             if let interruption { throw interruption }
             return nil

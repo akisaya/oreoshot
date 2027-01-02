@@ -24,6 +24,21 @@ extension NSView {
     }
 }
 
+extension NSUserInterfaceItemIdentifier {
+    static let captureOverlay = NSUserInterfaceItemIdentifier("studio.oreoshot.captureOverlay")
+}
+
+// Screenshot/recording UI must never end up in capture output. Other
+// OreoShot windows (editor, settings, pins) can remain visible when the user
+// chooses not to hide OreoShot during capture.
+enum CaptureOverlayWindows {
+    @MainActor
+    static func visibleNumbers() -> Set<CGWindowID> {
+        Set(NSApp.windows.filter { $0.isVisible && $0.identifier == .captureOverlay }
+            .map { CGWindowID($0.windowNumber) })
+    }
+}
+
 // WindowServer returns front-to-back metadata. Hovering never reads screen pixels.
 struct CaptureWindow: Equatable {
     let id: CGWindowID
@@ -32,13 +47,16 @@ struct CaptureWindow: Equatable {
     let frame: CGRect // Global AppKit coordinates
 
     @MainActor
-    static func visible() -> [CaptureWindow] {
+    static func visible(includeOwnWindows: Bool = false) -> [CaptureWindow] {
         guard let top = NSScreen.screens.first?.frame.maxY,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let own = getpid()
+        let excludedOverlays = includeOwnWindows ? CaptureOverlayWindows.visibleNumbers() : []
         return list.compactMap { info in
             guard let id = info[kCGWindowNumber as String] as? CGWindowID,
-                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  (includeOwnWindows ? !excludedOverlays.contains(id) : pid != own),
                   info[kCGWindowLayer as String] as? Int == 0,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.02,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
@@ -79,15 +97,19 @@ struct CaptureDisplay {
         return CaptureRegion(display: self, sourceRect: pixels.applying(toPixels.inverted()))
     }
 
-    static func snapshots(_ displays: [CaptureDisplay], cursor: Bool) async throws -> [CGDirectDisplayID: CGImage] {
+    @MainActor
+    static func snapshots(_ displays: [CaptureDisplay], cursor: Bool,
+                          includeOwnWindows: Bool = false) async throws -> [CGDirectDisplayID: CGImage] {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureError.permission }
         let content = try await displayContent(for: displays)
         try Task.checkCancellation()
+        let excluded = includeOwnWindows ? CaptureOverlayWindows.visibleNumbers() : []
         // Start all displays together and wait for every frame before showing any panel.
         return try await withThrowingTaskGroup(of: (CGDirectDisplayID, CGImage).self) { group in
             for display in displays {
                 guard let region = display.region(display.bounds) else { throw CaptureError.display }
-                let filter = try region.filter(in: content)
+                let filter = try region.filter(in: content, includeOwnWindows: includeOwnWindows,
+                                               excludedWindowIDs: excluded)
                 group.addTask {
                     let image = try await SCScreenshotManager.captureImage(
                         contentFilter: filter, configuration: region.configuration(cursor: cursor)
@@ -163,12 +185,15 @@ struct CaptureRegion {
         return config
     }
 
-    func filter() async throws -> SCContentFilter {
+    @MainActor
+    func filter(includeOwnWindows: Bool = false) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        return try filter(in: content)
+        return try filter(in: content, includeOwnWindows: includeOwnWindows,
+                          excludedWindowIDs: includeOwnWindows ? CaptureOverlayWindows.visibleNumbers() : [])
     }
 
-    fileprivate func filter(in content: SCShareableContent) throws -> SCContentFilter {
+    fileprivate func filter(in content: SCShareableContent, includeOwnWindows: Bool = false,
+                            excludedWindowIDs: Set<CGWindowID> = []) throws -> SCContentFilter {
         if let window {
             guard let target = content.windows.first(where: {
                 $0.windowID == window.id && $0.owningApplication?.processID == window.pid
@@ -177,6 +202,12 @@ struct CaptureRegion {
         }
         guard let target = content.displays.first(where: { $0.displayID == display.id }) else {
             throw CaptureError.display
+        }
+        if includeOwnWindows {
+            let excluded = content.windows.filter {
+                $0.owningApplication?.processID == getpid() && excludedWindowIDs.contains($0.windowID)
+            }
+            return SCContentFilter(display: target, excludingWindows: excluded)
         }
         let own = content.applications.filter { $0.processID == getpid() }
         if own.isEmpty {
@@ -215,6 +246,7 @@ final class OverlayPanel: NSPanel {
         isMovable = false
         acceptsMouseMovedEvents = true
         level = .screenSaver
+        identifier = .captureOverlay
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         contentView = selector
         setFrame(display.frame, display: false, animate: false)
@@ -250,6 +282,7 @@ final class CaptureSession {
     private var readScreens: ReadScreens?
     private var snapshotTask: Task<Void, Never>?
     private let visibleWindows: @MainActor () -> [CaptureWindow]
+    private var includeOwnWindows = false
     private(set) var windows = [CaptureWindow]()
     private(set) var recording: RecordingFormat?
     private(set) var selectingScroll = false
@@ -259,8 +292,10 @@ final class CaptureSession {
     }
 
     func show(_ displays: [CaptureDisplay], recording: RecordingFormat? = nil, scrolling: Bool = false,
-              readScreens: @escaping ReadScreens, then: @escaping (CaptureOutcome) -> Void) {
+              includeOwnWindows: Bool = false, readScreens: @escaping ReadScreens,
+              then: @escaping (CaptureOutcome) -> Void) {
         self.readScreens = readScreens
+        self.includeOwnWindows = includeOwnWindows
         selectingScroll = scrolling && recording == nil
         completion = then
         displayObserver = NotificationCenter.default.addObserver(
@@ -318,7 +353,7 @@ final class CaptureSession {
 
     private func preparePanels(_ displays: [CaptureDisplay]) {
         guard !Task.isCancelled else { return }
-        windows = visibleWindows()
+        windows = includeOwnWindows ? CaptureWindow.visible(includeOwnWindows: true) : visibleWindows()
         if panels.isEmpty { panels = displays.map { OverlayPanel(display: $0, owner: self) } }
     }
 
@@ -497,6 +532,7 @@ final class CaptureSession {
         snapshotTask = nil
         readScreens = nil
         recording = nil
+        includeOwnWindows = false
         selectingScroll = false
         windows.removeAll()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }

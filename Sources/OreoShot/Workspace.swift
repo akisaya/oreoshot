@@ -660,6 +660,9 @@ private struct Preferences: View {
                 }
             }
             Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
+            Toggle("捕捉时隐藏 OreoShot 自身窗口", isOn: $studio.hideOwnWindowsDuringCapture)
+            Text("关闭后可直接把 OreoShot 的编辑器、设置窗口和桌面贴图截进画面；开启后捕捉前会暂时收起它们。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("单击选择窗口，拖动框选。长截图隐藏鼠标指针。录屏包含鼠标指针，不录声音。可从菜单栏停止录制。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()

@@ -167,6 +167,7 @@ final class ScreenRecording: ObservableObject {
         panel.backgroundColor = .clear
         panel.isMovableByWindowBackground = true
         panel.level = .statusBar
+        panel.identifier = .captureOverlay
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = NSHostingView(rootView: RecordingControl(recording: self))
         panel.orderFrontRegardless()
@@ -186,6 +187,7 @@ final class CaptureOutline: NSPanel {
         ignoresMouseEvents = true
         hasShadow = false
         level = .floating
+        identifier = .captureOverlay
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView?.wantsLayer = true
         contentView?.layer?.borderColor = color.withAlphaComponent(0.85).cgColor
