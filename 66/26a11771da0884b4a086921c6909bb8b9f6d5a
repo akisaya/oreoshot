@@ -1,0 +1,54 @@
+Tests/ImageImportRegression.swift
+  s_8b120dd70baf2d::t_cc589b0fdfaf5f 1-73,76-103
+  s_8b120dd70baf2d::t_cfd43ad52d91b3 74-75
+Sources/OreoShot/Studio.swift
+  s_8b120dd70baf2d::t_b4e2337436e483 104-108
+  s_8b120dd70baf2d::t_fc025daf9711d1 521-525,530-533,535,539,541-544
+  s_8b120dd70baf2d::t_1b8f961a32f7e7 30,293-297,577,591,596-597,602-607,609-621,624-625,628,634-635
+Sources/OreoShot/ImageImport.swift
+  s_8b120dd70baf2d::t_3ed8313d69a444 45-47,52-54
+  s_8b120dd70baf2d::t_c8e7ff1196b97e 1-15,20-44,48-51,55-69,74-97
+  s_8b120dd70baf2d::t_5ec93fa0e16262 16-19,70-73
+Tests/Regression.swift
+  s_8b120dd70baf2d::t_cd0af9f911bd57 12,135
+  s_8b120dd70baf2d::t_6bb3e8591704e0 3,130,1305-1306,1315,1318,1320-1321,1378,1393,1402-1437
+  s_8b120dd70baf2d::t_cc589b0fdfaf5f 123
+Sources/OreoShot/ScrollCapture.swift
+  s_8b120dd70baf2d::t_892138b0f25622 156-157,165
+Sources/OreoShot/Capture.swift
+  s_8b120dd70baf2d::t_892138b0f25622 56-61,65-67,71
+Sources/OreoShot/AutoScroll.swift
+  s_8b120dd70baf2d::t_892138b0f25622 18,20-30,61-70
+Sources/OreoShot/HotKeys.swift
+  s_8b120dd70baf2d::t_1b6d53382c5820 22,58,61,63,66,75,77-78,84-88,94-95,108-112,136,158,163-178,294-295
+Sources/OreoShot/ScrollStitcher.swift
+  s_8b120dd70baf2d::t_56edbd701735c6 225-226,235,247-251,254-264,266,312
+  s_8b120dd70baf2d::t_734bd41011ceb9 244-246,252
+  s_8b120dd70baf2d::t_7b00c6a5b2e852 293-295,300-301,305
+Sources/OreoShot/Application.swift
+  s_8b120dd70baf2d::t_244ba68589b892 5,7,10,18-25,29,210-212,247,249-258
+Tests/CaptureRegression.swift
+  s_8b120dd70baf2d::t_cd0af9f911bd57 1-106
+Tests/ScrollRegression.swift
+  s_8b120dd70baf2d::t_cfd43ad52d91b3 92-118
+  s_8b120dd70baf2d::t_6bb3e8591704e0 72-80
+  s_8b120dd70baf2d::t_892138b0f25622 207,345-346,367
+Scripts/test.sh
+  s_8b120dd70baf2d::t_244ba68589b892 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "6626a11771da0884b4a086921c6909bb8b9f6d5a",
+  "prompts": {},
+  "sessions": {
+    "s_8b120dd70baf2d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d55c-919c-7960-b75d-8066ca9cd546",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
