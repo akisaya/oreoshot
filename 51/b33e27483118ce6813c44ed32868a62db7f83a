@@ -1,0 +1,26 @@
+Sources/OreoShot/Workspace.swift
+  s_8b120dd70baf2d::t_13c56d5b6f12e2 539,583,590,607-608,612-618,621,628,651,654-657,659,661,663-670,672-675,704
+  s_8b120dd70baf2d::t_0943f308759b30 540-541,597-606,610-611,620,623-626,637-638,641-645,648,653,658,671,676
+  s_8b120dd70baf2d::t_f51e1f9b3af660 557-558,619,632,649
+  s_8b120dd70baf2d::t_cef9379f898dea 627,765,769
+Tests/Regression.swift
+  s_8b120dd70baf2d::t_a159900ffa4104 132,1492-1499,1504,1507-1511,1513-1515,1518,1522-1523,1526-1527,1533-1534
+  s_8b120dd70baf2d::t_4fb96482a31a91 1500-1503,1505-1506,1512,1516-1517,1519-1521,1524-1525,1528-1530,1532
+  s_8b120dd70baf2d::t_931410981560e7 1531
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "51b33e27483118ce6813c44ed32868a62db7f83a",
+  "prompts": {},
+  "sessions": {
+    "s_8b120dd70baf2d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d55c-919c-7960-b75d-8066ca9cd546",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
