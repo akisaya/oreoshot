@@ -536,6 +536,9 @@ private struct PinList: View {
 // A status-menu command must not activate the app and bring its editor along.
 final class SettingsPanel: NSPanel {
     private let studio: Studio
+    private let helpPopover = NSPopover()
+    private weak var helpAnchor: SettingsHelpIcon?
+    private var pendingHelp: Task<Void, Never>?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
@@ -551,6 +554,8 @@ final class SettingsPanel: NSPanel {
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         animationBehavior = .none
         contentView = host
+        helpPopover.behavior = .applicationDefined
+        helpPopover.animates = false
     }
 
     func present() {
@@ -575,52 +580,100 @@ final class SettingsPanel: NSPanel {
     }
 
     override func resignKey() {
+        dismissHelp()
         super.resignKey()
         studio.cancelShortcut()
         studio.refreshEscape()
     }
 
     override func close() {
+        dismissHelp()
         super.close()
         if studio.settingsPanel === self { studio.settingsPanel = nil }
     }
 
     override func cancelOperation(_ sender: Any?) { close() }
+
+    // Keep the short hover delay local to settings. Moving away cancels
+    // the pending hint before it can appear over a different setting.
+    fileprivate func scheduleHelp(for icon: SettingsHelpIcon) {
+        dismissHelp()
+        helpAnchor = icon
+        pendingHelp = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self, self.isKeyWindow,
+                  let icon = self.helpAnchor, icon.window === self else { return }
+            self.showHelp(for: icon)
+        }
+    }
+
+    private func showHelp(for icon: SettingsHelpIcon) {
+        let label = NSTextField(wrappingLabelWithString: icon.hint)
+        label.preferredMaxLayoutWidth = 240
+        let stack = NSStackView(views: [label])
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        stack.frame.size = stack.fittingSize
+        let controller = NSViewController()
+        controller.view = stack
+        helpPopover.contentViewController = controller
+        helpPopover.contentSize = stack.fittingSize
+        helpPopover.show(relativeTo: icon.bounds, of: icon, preferredEdge: .maxY)
+    }
+
+    fileprivate func dismissHelp(for icon: SettingsHelpIcon? = nil) {
+        if let icon, helpAnchor !== icon { return }
+        pendingHelp?.cancel()
+        pendingHelp = nil
+        helpAnchor = nil
+        helpPopover.close()
+    }
 }
 
-private struct HelpTip: View {
+private struct HelpTip: NSViewRepresentable {
     let text: String
 
     init(_ text: String) { self.text = text }
 
-    var body: some View {
-        HelpIcon(text: text).frame(width: 18, height: 18)
+    func makeNSView(context: Context) -> SettingsHelpIcon {
+        SettingsHelpIcon(frame: .zero)
+    }
+
+    func updateNSView(_ icon: SettingsHelpIcon, context: Context) {
+        guard icon.hint != text else { return }
+        (icon.window as? SettingsPanel)?.dismissHelp(for: icon)
+        icon.hint = text
+        icon.setAccessibilityLabel(text)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SettingsHelpIcon, context: Context) -> CGSize? {
+        CGSize(width: 18, height: 18)
     }
 }
 
-// SwiftUI's .help does not register an AppKit tooltip in this hosting setup;
-// an NSImageView with an explicit toolTip shows reliably on hover.
-private struct HelpIcon: NSViewRepresentable {
-    let text: String
+private final class SettingsHelpIcon: NSImageView {
+    var hint = ""
 
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
-        view.imageScaling = .scaleProportionallyDown
-        view.contentTintColor = .secondaryLabelColor
-        update(view)
-        return view
-    }
-
-    func updateNSView(_ view: NSImageView, context: Context) {
-        update(view)
-    }
-
-    private func update(_ view: NSImageView) {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        imageScaling = .scaleProportionallyDown
+        contentTintColor = .secondaryLabelColor
         let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        view.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: text)?
+        image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
-        view.toolTip = text
-        view.setAccessibilityLabel(text)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self, userInfo: nil))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        (window as? SettingsPanel)?.scheduleHelp(for: self)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        (window as? SettingsPanel)?.dismissHelp(for: self)
     }
 }
 
@@ -648,7 +701,7 @@ private struct Preferences: View {
     }
 
     // Errors, disabled state and shortcut editing need persistent feedback;
-    // the resting hint lives in the header's help tooltip.
+    // the resting hint lives in the header's help popover.
     private var inlineShortcutHint: String? {
         if studio.shortcutError != nil || !studio.shortcuts.enabled || studio.editingShortcut != nil {
             return shortcutHint
@@ -709,11 +762,11 @@ private struct Preferences: View {
             }
             HStack(spacing: 6) {
                 Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
-                HelpTip("长截图隐藏指针；录屏包含指针且不录声音。")
+                HelpTip("长截图隐藏指针。\n录屏显示指针，不录制声音。")
             }
             HStack(spacing: 6) {
                 Toggle("捕捉时隐藏 OreoShot 自身窗口", isOn: $studio.hideOwnWindowsDuringCapture)
-                HelpTip("开启后捕捉前会暂时收起编辑器、设置窗口和贴图。")
+                HelpTip("开启后，截图或录屏前会暂时收起\n编辑器、设置窗口和贴图。")
             }
             Divider()
             HStack {

@@ -129,6 +129,7 @@ struct Regression {
         testShortcuts()
         testShortcutLayouts()
         try testLaunchAtLogin()
+        try await testSettingsHelp()
         testSettings()
         await testWindows(photo: example.photo)
         try await testPinDismissal(photo: photo)
@@ -1486,6 +1487,49 @@ struct Regression {
         precondition(studio.loginStatus == .notRegistered && item.changes == [true, false, false])
         precondition(studio.window == nil && studio.current == nil)
         print("PASS launch at login toggle, external approval, failure recovery and no implicit registration")
+    }
+
+    @MainActor
+    static func testSettingsHelp() async throws {
+        let studio = Studio(shortcutStore: UserDefaults(suiteName: UUID().uuidString)!)
+        studio.showSettings()
+        let panel = studio.settingsPanel!
+        defer { panel.close() }
+        panel.contentView!.layoutSubtreeIfNeeded()
+        func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
+        func icon(_ text: String) -> NSImageView {
+            let images = views(panel.contentView!).compactMap { $0 as? NSImageView }
+            guard let image = images.first(where: { $0.accessibilityLabel()?.contains(text) == true }) else {
+                fatalError("Missing settings help icon for \(text)")
+            }
+            precondition(image.action == nil && image.toolTip == nil)
+            return image
+        }
+        func hints() -> [String] {
+            (panel.childWindows ?? []).filter(\.isVisible).compactMap(\.contentView)
+                .flatMap(views).compactMap { ($0 as? NSTextField)?.stringValue }
+        }
+        func hover(_ view: NSImageView, _ entered: Bool) {
+            let event = NSEvent.enterExitEvent(with: entered ? .mouseEntered : .mouseExited,
+                location: .zero, modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
+            if entered { view.mouseEntered(with: event) }
+            else { view.mouseExited(with: event) }
+        }
+        let cursor = icon("长截图隐藏指针")
+        hover(cursor, true)
+        hover(cursor, false)
+        try await Task.sleep(for: .milliseconds(260))
+        precondition(hints().isEmpty)
+        for tip in [icon("取消勾选"), cursor, icon("设置窗口和贴图")] {
+            hover(tip, true)
+            precondition(hints().isEmpty)
+            for _ in 0..<50 where hints().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(hints() == [tip.accessibilityLabel()!] && panel.isKeyWindow)
+            hover(tip, false)
+            precondition(hints().isEmpty)
+        }
+        print("PASS settings help appears on short hover only, cancels on quick exit and hides on mouse leave")
     }
 
     @MainActor
