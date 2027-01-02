@@ -1,0 +1,19 @@
+Resources/Info.plist
+  s_8b120dd70baf2d::t_98e211792bdee3 18,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "d17b012a6f97a69966822bb0c407179356b1b71f",
+  "prompts": {},
+  "sessions": {
+    "s_8b120dd70baf2d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d55c-919c-7960-b75d-8066ca9cd546",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
