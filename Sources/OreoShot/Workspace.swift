@@ -588,6 +588,42 @@ final class SettingsPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { close() }
 }
 
+private struct HelpTip: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HelpIcon(text: text).frame(width: 18, height: 18)
+    }
+}
+
+// SwiftUI's .help does not register an AppKit tooltip in this hosting setup;
+// an NSImageView with an explicit toolTip shows reliably on hover.
+private struct HelpIcon: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.imageScaling = .scaleProportionallyDown
+        view.contentTintColor = .secondaryLabelColor
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: NSImageView) {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+        view.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: text)?
+            .withSymbolConfiguration(configuration)
+        view.toolTip = text
+        view.setAccessibilityLabel(text)
+    }
+}
+
 private struct Preferences: View {
     @ObservedObject var studio: Studio
 
@@ -611,10 +647,20 @@ private struct Preferences: View {
         }
     }
 
+    // Errors, disabled state and shortcut editing need persistent feedback;
+    // the resting hint lives in the header's help tooltip.
+    private var inlineShortcutHint: String? {
+        if studio.shortcutError != nil || !studio.shortcuts.enabled || studio.editingShortcut != nil {
+            return shortcutHint
+        }
+        return nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: 6) {
                 Text("全局快捷键").font(.headline)
+                HelpTip(shortcutHint)
                 Toggle("启用全局快捷键", isOn: Binding(get: { studio.shortcuts.enabled }, set: studio.setShortcutsEnabled))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 Spacer()
@@ -646,9 +692,11 @@ private struct Preferences: View {
                 }
             }
             .disabled(!studio.shortcuts.enabled)
-            Text(shortcutHint)
-                .font(.callout).foregroundStyle(studio.shortcutError == nil ? Color.secondary : .orange)
-                .fixedSize(horizontal: false, vertical: true)
+            if let inlineShortcutHint {
+                Text(inlineShortcutHint)
+                    .font(.callout).foregroundStyle(studio.shortcutError == nil ? Color.secondary : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider()
             HStack {
                 Toggle("登录时自动启动", isOn: Binding(get: { studio.loginStatus == .enabled }, set: setLaunchAtLogin))
@@ -659,12 +707,14 @@ private struct Preferences: View {
                         .buttonStyle(.link)
                 }
             }
-            Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
-            Toggle("捕捉时隐藏 OreoShot 自身窗口", isOn: $studio.hideOwnWindowsDuringCapture)
-            Text("关闭后可直接把 OreoShot 的编辑器、设置窗口和桌面贴图截进画面；开启后捕捉前会暂时收起它们。")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("单击选择窗口，拖动框选。长截图隐藏鼠标指针。录屏包含鼠标指针，不录声音。可从菜单栏停止录制。")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Toggle("截图包含鼠标指针", isOn: $studio.showCursor)
+                HelpTip("长截图隐藏指针；录屏包含指针且不录声音。")
+            }
+            HStack(spacing: 6) {
+                Toggle("捕捉时隐藏 OreoShot 自身窗口", isOn: $studio.hideOwnWindowsDuringCapture)
+                HelpTip("开启后捕捉前会暂时收起编辑器、设置窗口和贴图。")
+            }
             Divider()
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
