@@ -1,0 +1,19 @@
+Sources/OreoShot/StatusIcon.swift
+  s_24e26ca5560b05::t_99092ef0de9784 17,30-31,35-43,48-59,62-73,75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "dd005436b93e2c25181b038d379d9f9868a43e42",
+  "prompts": {},
+  "sessions": {
+    "s_24e26ca5560b05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d5e3-01cb-7742-9fe0-89d4e509db15",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "akisaya <akikevinsama@gmail.com>"
+    }
+  }
+}
