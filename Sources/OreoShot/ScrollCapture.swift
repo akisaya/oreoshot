@@ -153,8 +153,8 @@ final class ScrollCapture: ObservableObject {
     private func beginAutomatic() {
         guard canStartAutomatic else { pause(.manual); return }
         let point = CGPoint(x: region.placement.midX, y: region.placement.midY)
-        guard let target, driver.target(point) == target else { automatic = .windowChanged; return }
-        guard driver.hasControlAccess() else {
+        guard let target, driver.target(point, includeOwnWindows) == target else { automatic = .windowChanged; return }
+        guard target.pid == getpid() || driver.hasControlAccess() else {
             automatic = .permission
             showsPermissionAlert = true
             return
@@ -162,7 +162,7 @@ final class ScrollCapture: ObservableObject {
         if automatic != .running { automatic = .running }
         scrollTask = Task { [weak self] in
             while let self, !Task.isCancelled, self.canFinish, let before = self.progress {
-                guard self.driver.target(point) == target,
+                guard self.driver.target(point, self.includeOwnWindows) == target,
                       let event = ScrollDriver.downwardEvent(in: self.region, target: target) else {
                     self.pause(.windowChanged)
                     return

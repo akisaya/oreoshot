@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import ServiceManagement
 
 @main
@@ -8,6 +9,7 @@ struct Regression {
     static func main() async throws {
         _ = CaptureMenuApplication.shared
         await testCaptureMenu()
+        try await testRecordingTermination()
         let canvas = CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         canvas.setFillColor(NSColor.white.cgColor)
@@ -118,16 +120,19 @@ struct Regression {
         await testInlineCrop(photo: example.photo)
         await testMosaicOutput()
         try await testClipboard(photo: photo)
+        try await testImageImports(photo: photo)
         await testColorPicker()
         await testColorLoupe()
         await testFrozenDisplays(photo: photo)
         await testSelection(photo: example.photo)
         testTextEntry(photo: example.photo)
         testShortcuts()
+        testShortcutLayouts()
         try testLaunchAtLogin()
         testSettings()
         await testWindows(photo: example.photo)
         try await testPinDismissal(photo: photo)
+        try await testOwnWindows(photo: photo)
         try await testClips()
         let preview = example.photo.render(example.marks)!
         try NSBitmapImageRep(cgImage: preview).representation(using: .png, properties: [:])!
@@ -1297,7 +1302,8 @@ struct Regression {
         var settings = ShortcutSettings.load(store)
         let unassigned: [Shortcut] = [.full, .scroll, .record, .togglePins, .pickColor]
         precondition([Shortcut.capture, .pinClipboard, .togglePins, .pickColor].map(\.rawValue) == [1, 2, 3, 4])
-        precondition(settings.values.mapValues(\.label) == [.capture: "⌃⌘2", .pinClipboard: "⌃⌘3"])
+        precondition(settings.values[.capture] == KeyCombo(code: UInt32(kVK_ANSI_2), mask: UInt32(controlKey | cmdKey)))
+        precondition(settings.values[.pinClipboard] == KeyCombo(code: UInt32(kVK_ANSI_3), mask: UInt32(controlKey | cmdKey)))
         precondition(unassigned.allSatisfy { settings.activeCombo(for: $0) == nil })
         func combination(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> KeyCombo? {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 2,
@@ -1306,13 +1312,13 @@ struct Regression {
             return KeyCombo(event)
         }
         precondition(combination(1, []) == nil && combination(1, [.shift]) == nil)
-        precondition(combination(1, [.command])?.reserved == true)
+        precondition(combination(49, [.command])?.reserved == true)
         precondition(combination(122, [.function])?.label == "F1")
         let custom = combination(1, [.option, .shift])!
-        precondition(custom.label == "⌥⇧S")
+        precondition(custom.label == "⌥⇧" + custom.menuKeyEquivalent.uppercased())
         let capture = settings.values[.capture]!
-        precondition(capture.menuKeyEquivalent == "2" && capture.menuModifiers == [.control, .command])
-        precondition(custom.menuKeyEquivalent == "s" && custom.menuModifiers == [.option, .shift])
+        precondition(!capture.menuKeyEquivalent.isEmpty && capture.menuModifiers == [.control, .command])
+        precondition(!custom.menuKeyEquivalent.isEmpty && custom.menuModifiers == [.option, .shift])
         let f1 = combination(122, [.function])!
         precondition(f1.menuKeyEquivalent == String(NSEvent.SpecialKey.f1.unicodeScalar) && f1.menuModifiers.isEmpty)
         precondition(combination(123, [.control])?.menuKeyEquivalent == String(NSEvent.SpecialKey.leftArrow.unicodeScalar))
@@ -1369,7 +1375,7 @@ struct Regression {
         store.removeObject(forKey: "globalShortcuts")
         store.set(2, forKey: "hotKeys")
         let legacy = ShortcutSettings.load(store)
-        precondition(legacy.values[.capture]?.label == "⌥⇧2")
+        precondition(legacy.values[.capture] == combination(19, [.option, .shift]))
         precondition(unassigned.allSatisfy { legacy.values[$0] == nil })
         store.set(3, forKey: "hotKeys")
         precondition(ShortcutSettings.load(store).values.isEmpty)
@@ -1384,13 +1390,51 @@ struct Regression {
         assigned.disabled.insert(.scroll)
         assigned.save(store)
         let restored = Studio(shortcutStore: store)
-        precondition(restored.shortcutLabel(.full) == "F1" && restored.shortcutLabel(.record) == "⌃⌥R")
+        precondition(restored.shortcutLabel(.full) == "F1" && restored.shortcutLabel(.record) == assigned.values[.record]?.label)
         precondition(restored.shortcutLabel(.scroll).isEmpty && restored.shortcuts.values[.scroll] == custom)
         precondition(restored.shortcuts.conflict(f1, for: .record) == "已用于「全屏截图」")
         restored.restoreShortcuts()
         precondition(ShortcutSettings.load(store) == .standard)
         precondition(unassigned.allSatisfy { restored.shortcuts.values[$0] == nil })
         print("PASS optional shortcuts, persistence, conflicts and reset to two defaults")
+    }
+
+    @MainActor
+    static func testShortcutLayouts() {
+        // Query installed layouts without switching the user's input source.
+        let sources = TISCreateInputSourceList(nil, true).takeRetainedValue() as! [TISInputSource]
+        let cache = KeyCombo.LayoutCache()
+        func layout(_ name: String) -> TISInputSource {
+            sources.first {
+                guard let id = TISGetInputSourceProperty($0, kTISPropertyInputSourceID) else { return false }
+                return Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String == "com.apple.keylayout." + name
+            }!
+        }
+        func key(_ code: Int, _ mask: Int = cmdKey) -> KeyCombo {
+            KeyCombo(code: UInt32(code), mask: UInt32(mask))
+        }
+        let q = key(kVK_ANSI_Q)
+        for name in ["Russian", "DVORAK-QWERTYCMD", "US"] {
+            let source = layout(name)
+            let plain = cache.name(for: key(kVK_ANSI_Q, optionKey), in: [source])!
+            let command = cache.name(for: q, in: [source])!
+            precondition((plain.lowercased() == "q") == (name == "US"))
+            precondition(command.lowercased() == "q" && q.isReserved(commandKey: command))
+            let c = key(kVK_ANSI_C)
+            let copy = cache.name(for: c, in: [source])!
+            precondition(copy.lowercased() == "c" && c.isReserved(commandKey: copy))
+            precondition(cache.name(for: key(kVK_ANSI_Q, optionKey), in: [source]) == plain)
+        }
+        let french = layout("French")
+        let z = key(kVK_ANSI_W, cmdKey | shiftKey)
+        let redo = cache.name(for: z, in: [french])!
+        precondition(redo.lowercased() == "z" && z.isReserved(commandKey: redo))
+        precondition(key(kVK_ANSI_3, cmdKey | shiftKey).reserved)
+        precondition(!key(kVK_ANSI_Q, cmdKey | controlKey).isReserved(commandKey: "q"))
+        let reserved = key(kVK_Tab)
+        precondition(ShortcutSettings.standard.conflict(reserved, for: .full) != nil)
+        precondition(HotKeys().bind(ShortcutSettings(values: [.capture: reserved])) == [.capture])
+        print("PASS Command layout switches, cached labels, AZERTY redo and reserved saved shortcuts")
     }
 
     @MainActor

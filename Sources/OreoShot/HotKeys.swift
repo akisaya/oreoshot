@@ -19,7 +19,7 @@ enum Shortcut: UInt32, CaseIterable, Codable {
     }
 }
 
-struct KeyCombo: Equatable, Codable {
+struct KeyCombo: Hashable, Codable {
     let code: UInt32
     let mask: UInt32
 
@@ -55,19 +55,15 @@ struct KeyCombo: Equatable, Codable {
         UInt32(kVK_UpArrow): "↑", UInt32(kVK_DownArrow): "↓"
     ]
 
-    private final class LayoutCache: @unchecked Sendable {
+    final class LayoutCache: @unchecked Sendable {
         private let lock = NSLock()
         private var sourceID = ""
-        private var values: [UInt32: String] = [:]
+        private var values: [KeyCombo: String] = [:]
 
-        func name(for code: UInt32) -> String? {
+        func name(for combo: KeyCombo, in sources: [TISInputSource]) -> String? {
             lock.lock()
             defer { lock.unlock() }
-            let sources = [
-                TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-                TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
-            ]
-            for source in sources.compactMap({ $0 }) {
+            for source in sources {
                 guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { continue }
                 let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID).map {
                     Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String
@@ -76,23 +72,27 @@ struct KeyCombo: Equatable, Codable {
                     sourceID = id
                     values.removeAll(keepingCapacity: true)
                 }
-                if let cached = values[code] { return cached }
+                if let cached = values[combo] { return cached }
                 let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
-                guard let translated = Self.translate(data, code: code) else { return nil }
-                values[code] = translated
+                guard let translated = Self.translate(data, combo: combo) else { continue }
+                values[combo] = translated
                 return translated
             }
             return nil
         }
 
-        private static func translate(_ data: Data, code: UInt32) -> String? {
+        private static func translate(_ data: Data, combo: KeyCombo) -> String? {
+            guard let code = UInt16(exactly: combo.code) else { return nil }
+            // Russian and Dvorak-QWERTY Command switch layouts while Command
+            // is held. Keep Shift and Option separate from the base menu key.
+            let command = (combo.mask & UInt32(cmdKey)) >> 8
             let text: String? = data.withUnsafeBytes { raw in
                 guard let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
                 var deadKeyState: UInt32 = 0
                 var characters = [UniChar](repeating: 0, count: 8)
                 var length = 0
-                let status = UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), 0,
-                                            UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDisplay), command,
+                                            UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
                                             &deadKeyState, characters.count, &length, &characters)
                 guard status == noErr, length > 0 else { return nil }
                 return String(utf16CodeUnits: characters, count: length)
@@ -105,8 +105,11 @@ struct KeyCombo: Equatable, Codable {
 
     private static let layoutCache = LayoutCache()
 
-    private static func layoutName(for code: UInt32) -> String? {
-        layoutCache.name(for: code)
+    private var layoutName: String? {
+        Self.layoutCache.name(for: self, in: [
+            TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+            TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
+        ].compactMap { $0 })
     }
 
     init(code: UInt32, mask: UInt32) {
@@ -130,7 +133,7 @@ struct KeyCombo: Equatable, Codable {
     }
 
     var label: String {
-        let name = Self.specialNames[code] ?? Self.layoutName(for: code)?.uppercased() ?? Self.names[code] ?? "?"
+        let name = Self.specialNames[code] ?? layoutName?.uppercased() ?? Self.names[code] ?? "?"
         return modifiers.map(\.symbol).joined() + name
     }
 
@@ -152,13 +155,27 @@ struct KeyCombo: Equatable, Codable {
             if let index = Self.functionKeys.firstIndex(of: Int(code)) {
                 return String(UnicodeScalar(NSF1FunctionKey + index)!)
             }
-            return Self.layoutName(for: code)?.lowercased() ?? Self.names[code]?.lowercased() ?? ""
+            return layoutName?.lowercased() ?? Self.names[code]?.lowercased() ?? ""
         }
     }
 
     var reserved: Bool {
-        ["⌘Q", "⌘W", "⌘S", "⌘C", "⌘X", "⌘V", "⌘A", "⌘Z", "⇧⌘Z", "⌘O", "⌘P", "⌘H",
-         "⌘K", "⌘M", "⌘,", "⌘⇥", "⌘空格", "⌘1", "⌘0", "⌘-", "⌘=", "⇧⌘3", "⇧⌘4", "⇧⌘5"].contains(label)
+        guard mask == cmdKey || mask == cmdKey | shiftKey else { return false }
+        return isReserved(commandKey: layoutName ?? Self.names[code] ?? "")
+    }
+
+    func isReserved(commandKey: String) -> Bool {
+        switch Int(mask) {
+        case cmdKey:
+            if code == kVK_Tab || code == kVK_Space { return true }
+            return ["q", "w", "s", "c", "x", "v", "a", "z", "o", "p", "h", "k", "m",
+                    ",", "1", "0", "-", "="].contains(commandKey.lowercased())
+        case cmdKey | shiftKey:
+            // On AZERTY the physical screenshot keys produce punctuation without Shift.
+            return [kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].contains(Int(code))
+                || ["z", "3", "4", "5"].contains(commandKey.lowercased())
+        default: return false
+        }
     }
 }
 
@@ -274,6 +291,8 @@ final class HotKeys {
         var unavailable = [Shortcut]()
         for action in Shortcut.allCases {
             guard let key = settings.activeCombo(for: action) else { continue }
+            // Existing preferences can predate the current keyboard layout.
+            guard !key.reserved else { unavailable.append(action); continue }
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: signature, id: action.rawValue)
             if handler != nil, RegisterEventHotKey(key.code, key.mask, id, GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref) == noErr,

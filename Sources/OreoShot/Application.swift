@@ -2,10 +2,12 @@ import AppKit
 import SwiftUI
 import Combine
 
+#if !REGRESSION_TESTS
 @main
+#endif
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
-    private let studio = Studio()
+    private let studio: Studio
     // Recreating NSToolbar on each open can leave AppKit display links behind.
     // Keep one window and toolbar, with a workspace only while the editor is open.
     private lazy var editorWindow = makeEditorWindow()
@@ -13,12 +15,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var status: NSStatusItem!
     private var monitor: Any?
     private var statusObserver: AnyCancellable?
-    private var busyObserver: AnyCancellable?
-    private var terminateAfterRecording = false
+    private var pendingTermination: AnyCancellable?
+    private let retryTermination: @MainActor () -> Void
+
+    init(studio: Studio, retryTermination: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+        self.studio = studio
+        self.retryTermination = retryTermination
+        super.init()
+    }
 
     static func main() {
         let app = CaptureMenuApplication.shared
-        let delegate = Application()
+        let delegate = Application(studio: Studio())
         app.delegate = delegate
         // Match LSUIElement when running the executable outside its app bundle.
         app.setActivationPolicy(.accessory)
@@ -28,10 +36,6 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         studio.start { [weak self] in self?.presentEditor() }
-        busyObserver = studio.$busy.sink { [weak self] busy in
-            guard let self, self.terminateAfterRecording, !busy else { return }
-            DispatchQueue.main.async { NSApp.terminate(nil) }
-        }
         installMenus()
         DispatchQueue.main.async { CaptureBar.warmUp() }
     }
@@ -203,7 +207,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         if let recording = studio.recording {
-            if recording.started != nil {
+            if recording.stopping {
+                menu.addItem(withTitle: "录屏收尾中…", action: nil, keyEquivalent: "").isEnabled = false
+            } else if recording.started != nil {
                 add("停止并保存录屏", #selector(stopRecording), key: .record, fallback: .capture)
             } else {
                 let item = menu.addItem(withTitle: "取消录屏", action: #selector(cancelRecording), keyEquivalent: "")
@@ -238,11 +244,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if terminateAfterRecording { return .terminateNow }
+        guard pendingTermination == nil else { return .terminateCancel }
         guard let recording = studio.recording else { return .terminateNow }
-        // Stop the recording and keep the app alive long enough to present the
-        // save panel; quit again once the capture session has fully finished.
-        terminateAfterRecording = true
+        // Keep AppKit's run loop available for the save panel. Retry only once,
+        // after file cleanup and the rest of the capture session have finished.
+        pendingTermination = studio.$recording.combineLatest(studio.$busy)
+            .first { recording, busy in recording == nil && !busy }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.pendingTermination = nil
+                self.retryTermination()
+            }
         recording.stop()
         return .terminateCancel
     }

@@ -222,8 +222,8 @@ final class ScrollStitcher {
         }
     }
 
-    private func image(_ data: Data, width: Int, height: Int) -> CGImage? {
-        guard let source = CGDataProvider(data: data as CFData) else { return nil }
+    private func image(_ data: CFData, width: Int, height: Int) -> CGImage? {
+        guard let source = CGDataProvider(data: data) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
                        bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                        bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)],
@@ -232,20 +232,38 @@ final class ScrollStitcher {
 
     func result() throws -> CGImage {
         guard height > 0 else { throw ScrollError.noFrame }
-        guard let output = image(pixels, width: width, height: height) else { throw ScrollError.pixels }
+        guard let output = image(pixels as CFData, width: width, height: height) else { throw ScrollError.pixels }
         return output
     }
 
     func preview() -> CGImage? {
         guard height > 0 else { return nil }
         // Bound work for very long documents and keep the newest joins legible.
-        // A stratified 4x4 sample grid is smooth enough for a thumbnail and its
-        // cost depends on the output size (<=288x1120), never the Retina frame.
         let rows = min(height, width * 6)
         let scale = min(1, 288 / Double(width), 1120 / Double(rows))
+        if scale == 1 {
+            // Copy only the visible tail. Sharing the growing buffer with a
+            // preview would force a full copy on the next append.
+            return pixels.withUnsafeBytes { source in
+                guard let base = source.bindMemory(to: UInt8.self).baseAddress,
+                      let data = CFDataCreate(nil, base + (height - rows) * rowBytes, rows * rowBytes) else { return nil }
+                return image(data, width: width, height: rows)
+            }
+        }
         let w = max(1, Int(Double(width) * scale)), h = max(1, Int(Double(rows) * scale))
-        let n = 4
+        // In a cell at most two pixels wide and tall, the 4x4 grid would
+        // repeat each sample four times. A 2x2 grid gives the same average.
+        if width <= 2 * w && rows <= 2 * h {
+            return sampledPreview(w: w, h: h, rows: rows, samplesPerAxis: 2)
+        }
+        return sampledPreview(w: w, h: h, rows: rows, samplesPerAxis: 4)
+    }
+
+    // Keep the two grid sizes constant inside the hot loops.
+    @inline(__always)
+    private func sampledPreview(w: Int, h: Int, rows: Int, samplesPerAxis n: Int) -> CGImage? {
         let start = height - rows
+        let shift = n == 2 ? 2 : 4
         var xs = [Int](repeating: 0, count: w * n)
         for ox in 0..<w {
             let low = ox * width / w
@@ -272,24 +290,25 @@ final class ScrollStitcher {
                     let yBase = oy * n
                     for ox in 0..<w {
                         let xBase = ox * n
-                        var b = 0, g = 0, r = 0
+                        // Up to 16 samples need 12 bits per channel, so the
+                        // red and blue sums fit in separate 16-bit halves.
+                        var redBlue: UInt32 = 0, green: UInt32 = 0
                         for sy in 0..<n {
                             let row = base + ys[yBase + sy]
                             for sx in 0..<n {
                                 let pixel = row[xs[xBase + sx]]
-                                b += Int(pixel & 255)
-                                g += Int((pixel >> 8) & 255)
-                                r += Int((pixel >> 16) & 255)
+                                redBlue &+= pixel & 0x00ff_00ff
+                                green &+= pixel & 0x0000_ff00
                             }
                         }
                         out[oy * w + ox] = 0xff00_0000
-                            | ((UInt32(r) >> 4) << 16) | ((UInt32(g) >> 4) << 8) | (UInt32(b) >> 4)
+                            | ((redBlue >> shift) & 0x00ff_00ff) | ((green >> shift) & 0x0000_ff00)
                     }
                 }
                 return true
             }
         }
         guard ok else { return nil }
-        return image(data, width: w, height: h)
+        return image(data as CFData, width: w, height: h)
     }
 }

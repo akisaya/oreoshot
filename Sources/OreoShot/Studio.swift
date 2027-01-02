@@ -1,8 +1,6 @@
 import AppKit
 import Combine
-import ImageIO
 import ServiceManagement
-import UniformTypeIdentifiers
 
 enum Popover { case history, pins }
 enum CaptureKind { case region, full, scroll, record }
@@ -29,6 +27,7 @@ final class Studio: ObservableObject {
     @Published var current: Shot?
     @Published private(set) var recent: [RecentImage] = []
     @Published private(set) var loading: Task<Void, Never>?
+    private(set) var editorImport: Task<Void, Never>?
     private var parkedID: UUID?
     private var exampleID: UUID?
     private var parkedExample: Markup.Snapshot?
@@ -102,6 +101,11 @@ final class Studio: ObservableObject {
                 self?.modalStateChanged()
             }.store(in: &menuObservers)
         }
+        NotificationCenter.default.publisher(for: NSTextInputContext.keyboardSelectionDidChangeNotification)
+            .sink { [weak self] _ in
+                guard let self, self.editingShortcut == nil else { return }
+                self.unavailable = self.hotKeys.bind(self.shortcuts)
+            }.store(in: &menuObservers)
         hotKeys.trigger = { [weak self] key in
             guard let self, self.editingShortcut == nil, self.shortcuts.activeCombo(for: key) != nil else { return }
             if let recording = self.recording, key == .capture || key == .record {
@@ -286,6 +290,11 @@ final class Studio: ObservableObject {
     private func cancelLoad() {
         loading?.cancel()
         loading = nil
+        if let editorImport {
+            editorImport.cancel()
+            self.editorImport = nil
+            busy = false
+        }
     }
 
     private func finishEditing() {
@@ -509,20 +518,30 @@ final class Studio: ObservableObject {
         return stem + "." + suffix
     }
 
-    private func recordClip(_ region: CaptureRegion, format: RecordingFormat, includeOwnWindows: Bool) async throws {
+    // The recording remains active during export, including save retries and
+    // cleanup. A quit request in any of these phases must wait for completion.
+    func withRecordingFile(_ controller: ScreenRecording, perform: (URL) async throws -> Void) async throws {
+        recording = controller
+        defer { recording = nil }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appendingPathComponent("OreoShot." + format.rawValue)
+        try await perform(folder.appendingPathComponent("OreoShot." + controller.format.rawValue))
+    }
+
+    private func recordClip(_ region: CaptureRegion, format: RecordingFormat, includeOwnWindows: Bool) async throws {
         let controller = ScreenRecording(region: region, format: format)
-        do {
-            recording = controller
-            defer { recording = nil }
+        try await withRecordingFile(controller) { file in
             guard try await controller.run(url: file, makeFilter: {
                 try await region.filter(includeOwnWindows: includeOwnWindows)
             }) else { return }
+            try await saveRecording(controller, file: file)
         }
+    }
+
+    private func saveRecording(_ controller: ScreenRecording, file: URL) async throws {
+        let format = controller.format
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format.type]
@@ -554,31 +573,8 @@ final class Studio: ObservableObject {
         }
     }
 
-    nonisolated private static let maxPixels = 100_000_000.0
-
-    nonisolated private static func decode(_ source: CGImageSource) -> CGImage? {
-        guard let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = metadata[kCGImagePropertyPixelWidth] as? Int,
-              let height = metadata[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, Double(width) * Double(height) <= maxPixels else { return nil }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                        kCGImageSourceCreateThumbnailWithTransform: true,
-                                        kCGImageSourceThumbnailMaxPixelSize: max(width, height)]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    }
-
-    nonisolated static func loadImage(_ url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return decode(source)
-    }
-
-    nonisolated static func loadImage(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return decode(source)
-    }
-
     static func load(_ url: URL) -> Photo? {
-        loadImage(url).map(Photo.init)
+        ImageInput.file(url).decode().map(Photo.init)
     }
 
     func openImage() {
@@ -592,53 +588,51 @@ final class Studio: ObservableObject {
 
     func open(_ url: URL) {
         guard !busy else { return }
-        busy = true
-        Task { [self] in
-            let pixels = await Task.detached(priority: .userInitiated) { Self.loadImage(url) }.value
-            busy = false
-            guard let pixels else {
-                warn("无法打开图片", "请使用有效的图片文件，且图片不超过 1 亿像素。")
-                return
-            }
-            deliver(Shot(url.lastPathComponent, photo: Photo(pixels)), to: .edit)
-        }
-    }
-
-    private static func clipboardImageData(from board: NSPasteboard) -> Data? {
-        let types = board.types ?? []
-        let ranked = types.compactMap { type -> (Int, NSPasteboard.PasteboardType)? in
-            if type == .png { return (0, type) }
-            if type == .tiff { return (1, type) }
-            if type == .pdf || UTType(type.rawValue)?.conforms(to: .image) == true { return (2, type) }
-            return nil
-        }.sorted { $0.0 < $1.0 }
-        for (_, type) in ranked {
-            if let data = board.data(forType: type), !data.isEmpty { return data }
-        }
-        return nil
+        importImage(.file(url), title: url.lastPathComponent)
     }
 
     func clipboard(pin: Bool) {
         guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
-        guard let data = Self.clipboardImageData(from: imagePasteboard) else {
+        var reader = ClipboardImageReader(imagePasteboard)
+        guard let first = reader.next() else {
             if window?.isVisible == true { notify("剪贴板里没有图片") }
             else { warn("剪贴板里没有图片", "请先复制一张图片，再使用剪贴板贴图。") }
             return
         }
+        importImage(first, title: "剪贴板图片", pin: pin, clipboard: reader)
+    }
+
+    private func importImage(_ first: ImageInput, title: String, pin: Bool = false,
+                             clipboard: ClipboardImageReader? = nil) {
+        if !pin { cancelLoad() }
         busy = true
-        Task { [self] in
-            let pixels = await Task.detached(priority: .userInitiated) { Self.loadImage(data) }.value
+        let task = Task { [self] in
+            var reader = clipboard
+            var next: ImageInput? = first
+            var pixels: CGImage?
+            while let input = next, !Task.isCancelled {
+                pixels = await Task.detached(priority: .userInitiated) { input.decode() }.value
+                if pixels != nil || Task.isCancelled { break }
+                next = reader?.next()
+            }
+            // Closing or replacing the editor already released busy. A late
+            // decoder must not clear a newer task's state or present an alert.
+            guard !Task.isCancelled else { return }
+            if !pin { editorImport = nil }
             busy = false
             guard let pixels else {
-                warn("无法读取剪贴板图片", "请确认剪贴板里是一张不超过 1 亿像素的有效图片。")
+                warn(clipboard == nil ? "无法打开图片" : "无法读取剪贴板图片",
+                     "请使用有效的图片，且图片不超过 1 亿像素。")
                 return
             }
-            let shot = Shot("剪贴板图片", photo: Photo(pixels))
+            let shot = Shot(title, photo: Photo(pixels))
             if pin {
                 remember(shot)
                 addPin(shot, pixels: pixels)
             } else { deliver(shot, to: .edit) }
         }
+        // Clipboard pins are independent of the editor's lifetime.
+        if !pin { editorImport = task }
     }
 
     func output(_ destination: Destination) {

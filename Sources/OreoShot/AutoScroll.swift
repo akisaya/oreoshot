@@ -15,11 +15,20 @@ struct ScrollDriver {
         _ = CGRequestPostEventAccess()
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
-    var target: @MainActor (CGPoint) -> CaptureWindow? = { point in
+    var target: @MainActor (CGPoint, Bool) -> CaptureWindow? = { point, includeOwnWindows in
         let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-        return CaptureWindow.visible().first { $0.id == number && $0.frame.containsScreenPoint(point) }
+        return CaptureWindow.visible(includeOwnWindows: includeOwnWindows).first {
+            $0.id == number && $0.frame.containsScreenPoint(point)
+        }
     }
-    var post: @MainActor (CGEvent, pid_t) -> Void = { event, pid in event.postToPid(pid) }
+    var post: @MainActor (CGEvent, pid_t) -> Void = { event, pid in
+        if pid == getpid() {
+            guard let wheel = NSEvent(cgEvent: event) else { return }
+            wheel.window?.sendEvent(wheel)
+        } else {
+            event.postToPid(pid)
+        }
+    }
 
     // Steps can be closer together than Quartz's default suppression interval.
     // Keep hardware input available throughout the capture, including clicks on
@@ -49,7 +58,16 @@ struct ScrollDriver {
         let clip = region.placement
         let point = CGPoint(x: clip.midX, y: clip.midY)
         guard target.frame.containsScreenPoint(point) else { return nil }
-        let location = CGPoint(x: point.x - target.frame.minX, y: screenTop - (target.frame.maxY - point.y))
+        let location: CGPoint
+        if target.pid == getpid() {
+            // AppKit already knows a local window's frame. Its wheel event
+            // needs normal bottom-left window coordinates. Pins zoom on scroll.
+            guard let window = NSApp.window(withWindowNumber: Int(target.id)), window.isVisible,
+                  !(window is PinWindow) else { return nil }
+            location = window.convertPoint(fromScreen: point)
+        } else {
+            location = CGPoint(x: point.x - target.frame.minX, y: screenTop - (target.frame.maxY - point.y))
+        }
         guard let event = NSEvent.mouseEvent(
             with: .mouseMoved, location: location, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(target.id),

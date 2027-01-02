@@ -53,15 +53,22 @@ struct CaptureWindow: Equatable {
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
         let own = getpid()
         let excludedOverlays = includeOwnWindows ? CaptureOverlayWindows.visibleNumbers() : []
+        // Pins live above layer zero. Admit only our visible pins at that level
+        // and keep WindowServer's order so clicks cannot fall through a pin.
+        let pins: Set<CGWindowID> = includeOwnWindows ? Set(NSApp.windows.compactMap {
+            guard $0 is PinWindow, $0.isVisible else { return nil }
+            return CGWindowID(exactly: $0.windowNumber)
+        }) : []
         return list.compactMap { info in
             guard let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-                  (includeOwnWindows ? !excludedOverlays.contains(id) : pid != own),
-                  info[kCGWindowLayer as String] as? Int == 0,
+                  (includeOwnWindows ? !excludedOverlays.contains(id) : pid != own) else { return nil }
+            let isPin = pid == own && pins.contains(id)
+            guard isPin || info[kCGWindowLayer as String] as? Int == 0,
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.02,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.width >= 40, rect.height >= 24 else { return nil }
+                  isPin || (rect.width >= 40 && rect.height >= 24) else { return nil }
             let frame = CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
             return CaptureWindow(id: id, pid: pid, name: info[kCGWindowOwnerName as String] as? String ?? "窗口", frame: frame)
         }

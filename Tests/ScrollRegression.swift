@@ -69,6 +69,15 @@ extension Regression {
         try check(stitcher, start: 400, end: 704)
         let thumb = stitcher.preview()!
         precondition(thumb.width <= 288 && thumb.height <= 1120)
+        let original = try stitcher.result()
+        precondition(thumb.dataProvider!.data! as Data == original.dataProvider!.data! as Data)
+        let narrow = try ScrollStitcher(width: 101, height: 640)
+        _ = try narrow.append(scrollBuffer(width: 101, height: 640, pixel: content))
+        let tail = narrow.preview()!
+        let full = try narrow.result()
+        precondition(tail.width == 101 && tail.height == 606)
+        precondition(tail.dataProvider!.data! as Data == (full.dataProvider!.data! as Data).suffix(606 * 101 * 4))
+        print("PASS unscaled previews preserve all pixels and crop narrow images to their newest rows")
         // Preview keeps the top-down orientation and stays opaque.
         let colors = try ScrollStitcher(width: 300, height: 400)
         let halves = scrollBuffer(width: 300, height: 400) { _, y in y < 200 ? 0xff0000ee : 0xffee0000 }
@@ -80,6 +89,33 @@ extension Regression {
         precondition(sample.width == 288 && sample.height == 384)
         precondition(samplePixels[0] == 0xff0000ee
                      && samplePixels[(sample.height - 1) * sample.width] == 0xffee0000)
+        // Exercise both grids on the same pattern. Integer-size cells give
+        // an exact per-channel mean, including truncation of fractional values.
+        for n in [2, 4] {
+            let grid = try ScrollStitcher(width: 288 * n, height: 120 * n)
+            _ = try grid.append(scrollBuffer(width: grid.width, height: grid.viewport, pixel: content))
+            let scaled = grid.preview()!
+            precondition(scaled.width == 288 && scaled.height == 120)
+            let data = scaled.dataProvider!.data!
+            let values = UnsafeRawPointer(CFDataGetBytePtr(data)!).assumingMemoryBound(to: UInt32.self)
+            for y in 0..<scaled.height {
+                for x in 0..<scaled.width {
+                    var red = 0, green = 0, blue = 0
+                    for dy in 0..<n {
+                        for dx in 0..<n {
+                            let pixel = content(x * n + dx, y * n + dy)
+                            red += Int(pixel >> 16 & 255)
+                            green += Int(pixel >> 8 & 255)
+                            blue += Int(pixel & 255)
+                        }
+                    }
+                    let count = n * n
+                    let expected = 0xff000000 | UInt32(red / count) << 16 | UInt32(green / count) << 8 | UInt32(blue / count)
+                    precondition(values[y * scaled.width + x] == expected)
+                }
+            }
+        }
+        print("PASS 2x2 and 4x4 preview sampling matches the exact mean of each BGRA cell")
         print("PASS pixel-exact downward joins, pinned header/footer, ignored backtracking, gap and recovery")
 
         let capped = try ScrollStitcher(width: w, height: h, pixelLimit: w * (h + 51))
@@ -168,7 +204,7 @@ extension Regression {
         precondition(region.sourceRect == display.bounds && menuTarget == target)
         precondition(menu.window?.isVisible == true && menu.screen === photo.pixels)
         var steps = 0
-        let driver = ScrollDriver(hasControlAccess: { true }, target: { _ in
+        let driver = ScrollDriver(hasControlAccess: { true }, target: { _, _ in
             precondition(menu.window?.isVisible != true && menu.screen == nil)
             return target
         }, post: { _, pid in
@@ -306,7 +342,8 @@ extension Regression {
         var allowed = false
         var events = [CGEvent]()
         var settingsOpened = 0
-        let driver = ScrollDriver(hasControlAccess: { allowed }, openControlSettings: { settingsOpened += 1 }, target: { p in
+        let driver = ScrollDriver(hasControlAccess: { allowed }, openControlSettings: { settingsOpened += 1 }, target: { p, includeOwn in
+            precondition(!includeOwn)
             precondition(p == CGPoint(x: region.placement.midX, y: region.placement.midY))
             return window
         }, post: { event, pid in
@@ -327,7 +364,7 @@ extension Regression {
         let first = ScrollProgress(status: .ready, height: region.height, thumbnail: nil)
         var checks = 0
         var manualEvents = [CGEvent]()
-        let manualDriver = ScrollDriver(hasControlAccess: { checks += 1; return true }, target: { _ in target },
+        let manualDriver = ScrollDriver(hasControlAccess: { checks += 1; return true }, target: { _, _ in target },
                                         post: { event, pid in
             precondition(pid == target.pid)
             manualEvents.append(event)
