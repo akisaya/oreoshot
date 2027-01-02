@@ -390,6 +390,9 @@ final class CaptureSession {
         let key = event.charactersIgnoringModifiers?.lowercased()
         let command = event.modifierFlags.contains(.command)
         let shift = event.modifierFlags.contains(.shift)
+        let option = event.modifierFlags.contains(.option)
+        let control = event.modifierFlags.contains(.control)
+        let plain = !command && !option && !control
         if let text = current?.window?.firstResponder as? NSTextView {
             // Leave ordinary input, Return, Esc and marked text to the field editor.
             guard command else { return false }
@@ -412,9 +415,9 @@ final class CaptureSession {
             case 48: current?.toggleToolbar()
             default:
                 switch key {
-                case "c": finish(.copy)
-                case "s": finish(.save)
-                case "p": finish(.pin)
+                case "c" where !option && !control: finish(.copy)
+                case "s" where !option && !control: finish(.save)
+                case "p" where !option && !control: finish(.pin)
                 default: return !command || key != "q"
                 }
             }
@@ -435,17 +438,17 @@ final class CaptureSession {
             }
         default:
             if recording != nil { return !command }
-            if key == "g", !command { startScrolling(shift ? .manual : .automatic); return true }
+            if key == "g", plain { startScrolling(shift ? .manual : .automatic); return true }
             if selectingScroll { return !command }
             switch key {
-            case "p": finish(.pin)
-            case "c": finish(.copy)
-            case "e" where !command: finish(.edit)
-            case "s": finish(.save)
+            case "p" where !option && !control: finish(.pin)
+            case "c" where !option && !control: finish(.copy)
+            case "e" where plain: finish(.edit)
+            case "s" where !option && !control: finish(.save)
             case "k" where command: current?.perform(.crop)
             case "z" where command: current?.perform(shift ? .redo : .undo)
             default:
-                if !command, let tool = Tool.allCases.first(where: { $0.captureKey.lowercased() == key }) {
+                if plain, let tool = Tool.allCases.first(where: { $0.captureKey.lowercased() == key }) {
                     current?.perform(.tool(tool))
                 } else {
                     return command && key != "q"

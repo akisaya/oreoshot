@@ -13,6 +13,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var status: NSStatusItem!
     private var monitor: Any?
     private var statusObserver: AnyCancellable?
+    private var busyObserver: AnyCancellable?
+    private var terminateAfterRecording = false
 
     static func main() {
         let app = CaptureMenuApplication.shared
@@ -26,6 +28,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         studio.start { [weak self] in self?.presentEditor() }
+        busyObserver = studio.$busy.sink { [weak self] busy in
+            guard let self, self.terminateAfterRecording, !busy else { return }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
         installMenus()
         DispatchQueue.main.async { CaptureBar.warmUp() }
     }
@@ -99,9 +105,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // Reopening the app from Finder can bring an existing editor forward.
-        if !studio.busy, let window = studio.window, window.isVisible || window.isMiniaturized {
+        // Reopening the app from Finder brings the editor forward, or reopens
+        // it when its window was closed.
+        guard !studio.busy else { return false }
+        if let window = studio.window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            studio.show()
         }
         return false
     }
@@ -190,8 +202,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item.allowsAutomaticKeyEquivalentMirroring = false
             }
         }
-        if studio.recording != nil {
-            add("停止并保存录屏", #selector(stopRecording), key: .record, fallback: .capture)
+        if let recording = studio.recording {
+            if recording.started != nil {
+                add("停止并保存录屏", #selector(stopRecording), key: .record, fallback: .capture)
+            } else {
+                let item = menu.addItem(withTitle: "取消录屏", action: #selector(cancelRecording), keyEquivalent: "")
+                item.target = self
+            }
             return
         }
         if studio.scrolling != nil {
@@ -221,7 +238,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if terminateAfterRecording { return .terminateNow }
         guard let recording = studio.recording else { return .terminateNow }
+        // Stop the recording and keep the app alive long enough to present the
+        // save panel; quit again once the capture session has fully finished.
+        terminateAfterRecording = true
         recording.stop()
         return .terminateCancel
     }
@@ -232,6 +253,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func cancelScroll() { studio.scrolling?.stop(keep: false) }
     @objc private func pickColor() { studio.pickColor() }
     @objc private func stopRecording() { studio.recording?.stop() }
+    @objc private func cancelRecording() { studio.recording?.stop(save: false) }
     @objc private func show() { studio.show() }
     @objc private func preferences() { studio.showSettings() }
     @objc private func open() { studio.openImage() }
@@ -247,7 +269,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if studio.busy {
             switch menuItem.action {
-            case #selector(stopRecording): return studio.recording != nil
+            case #selector(stopRecording): return studio.recording?.started != nil
+            case #selector(cancelRecording): return studio.recording != nil
             case #selector(finishScroll): return studio.scrolling?.canFinish == true
             case #selector(cancelScroll): return studio.scrolling != nil
             default: return false

@@ -733,6 +733,20 @@ struct Regression {
         }
         precondition(NSImage(pasteboard: board) != nil)
         print("PASS clipboard releases its original before delayed TIFF and PNG reads, retaining annotations")
+
+        // Clipboard pin must read the injected pasteboard rather than .general,
+        // and decode off the main actor without blocking the caller.
+        let thumb = photo.pixels.cropping(to: CGRect(x: 0, y: 0, width: 64, height: 48))!
+        let thumbPNG = NSBitmapImageRep(cgImage: thumb).representation(using: .png, properties: [:])!
+        board.clearContents()
+        let item = NSPasteboardItem()
+        item.setData(thumbPNG, forType: .png)
+        board.writeObjects([item])
+        studio.clipboard(pin: true)
+        for _ in 0..<300 where studio.pins.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(studio.pins.count == 1 && studio.pins[0].pixels.width == 64 && studio.pins[0].pixels.height == 48)
+        studio.closePins()
+        print("PASS clipboard pin uses the injected pasteboard and decodes asynchronously")
     }
 
     @MainActor

@@ -16,8 +16,8 @@ final class PinWindow: NSPanel, Identifiable {
         self.pixels = pixels
         let screens = NSScreen.screens
         let pointer = NSEvent.mouseLocation
-        let screen = screens.first(where: { $0.frame.containsScreenPoint(pointer) }) ?? NSScreen.main!
-        let visible = screen.visibleFrame
+        let screen = screens.first(where: { $0.frame.containsScreenPoint(pointer) }) ?? NSScreen.main ?? screens.first
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let origin = shot.placement.flatMap { place -> CGRect? in
             guard let target = screens.first(where: { $0.frame.intersects(place) }) else { return nil }
             guard shot.swapsAxes, !target.frame.contains(place) else { return place }
@@ -26,7 +26,7 @@ final class PinWindow: NSPanel, Identifiable {
             return CGRect(x: max(target.frame.minX, min(place.midX - w/2, target.frame.maxX - w)),
                           y: max(target.frame.minY, min(place.midY - h/2, target.frame.maxY - h)), width: w, height: h)
         }
-        let ratio = min(1 / screen.backingScaleFactor, visible.width * 0.64 / CGFloat(pixels.width),
+        let ratio = min(1 / (screen?.backingScaleFactor ?? 1), visible.width * 0.64 / CGFloat(pixels.width),
                         visible.height * 0.64 / CGFloat(pixels.height))
         original = origin?.size ?? CGSize(width: CGFloat(pixels.width) * ratio, height: CGFloat(pixels.height) * ratio)
         let delta = CGFloat(offset % 6) * 18
@@ -271,7 +271,7 @@ private final class PinView: NSView {
     }
 
     func refreshHover() {
-        guard resizeCursor != nil, let panel else { return }
+        guard let panel else { return }
         updateCursor(at: panel.mouseLocationOutsideOfEventStream)
     }
 
@@ -297,11 +297,15 @@ private final class PinView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let panel else { return }
+        if event.clickCount > 1 {
+            drag = nil
+            dismiss()
+            return
+        }
         drag = PinResize(frame: panel.frame, point: panel.convertPoint(toScreen: event.locationInWindow))
         updateCursor(at: event.locationInWindow)
         if drag != nil { return }
-        if event.clickCount > 1 { dismiss() }
-        else { window?.performDrag(with: event) }
+        window?.performDrag(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {

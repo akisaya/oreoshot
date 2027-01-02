@@ -89,7 +89,16 @@ extension Regression {
         }
         view.mouseUp(with: event(.leftMouseUp, CGPoint(x: initial.minX-79, y: initial.midY)))
         precondition(pin.frame.maxX == initial.maxX && pin.frame.width == 280 && pin.frame.height == 168)
+        var closed = 0
+        pin.onAction = { if case .close = $0 { closed += 1 } }
+        let handlePoint = CGPoint(x: pin.frame.maxX - 2, y: pin.frame.midY)
+        let doubleClick = NSEvent.mouseEvent(with: .leftMouseDown, location: pin.convertPoint(fromScreen: handlePoint),
+                                            modifierFlags: [], timestamp: 0, windowNumber: pin.windowNumber, context: nil,
+                                            eventNumber: 1, clickCount: 2, pressure: 1)!
+        view.mouseDown(with: doubleClick)
+        precondition(closed == 1)
         print("PASS eight pin handles, anchored aspect ratio, limits, negative display coordinates and repeated drags")
+        print("PASS double-clicking a resize handle dismisses the pin")
     }
 
     @MainActor private static func testTransforms(_ photo: Photo) async {
@@ -224,13 +233,19 @@ extension Regression {
             let panel = await visiblePanel(on: display)
             _ = session.activate(panel.selector)
             panel.selector.selectAllArea()
-            func press(_ key: String, code: UInt16) -> Bool {
-                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+            func press(_ key: String, code: UInt16, flags: NSEvent.ModifierFlags = []) -> Bool {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 1,
                                              windowNumber: panel.windowNumber, context: nil, characters: key,
                                              charactersIgnoringModifiers: key, isARepeat: false, keyCode: code)!
                 return session.handleKey(event)
             }
             precondition(!press("l", code: 37) && outcome == nil && panel.isVisible)
+            for flags: NSEvent.ModifierFlags in [.option, .control] {
+                precondition(!press("p", code: 35, flags: flags) && outcome == nil && panel.isVisible, "Modified P should not pin")
+                precondition(!press("s", code: 1, flags: flags) && outcome == nil && panel.isVisible, "Modified S should not save")
+                precondition(!press("e", code: 14, flags: flags) && outcome == nil && panel.isVisible, "Modified E should not edit")
+                precondition(!press("r", code: 15, flags: flags) && outcome == nil && panel.isVisible, "Modified R should not select tool")
+            }
             precondition(press(key, code: key == "\r" ? 36 : 14))
             guard case .completed(let shot, let destination) = outcome else { fatalError("Screenshot shortcut") }
             precondition(destination == (key == "\r" ? .copy : .edit))

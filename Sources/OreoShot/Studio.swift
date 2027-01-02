@@ -90,6 +90,14 @@ final class Studio: ObservableObject {
                 self?.refreshEscape()
             }.store(in: &menuObservers)
         }
+        // Alerts and save panels do not change busy/popover state, so watch
+        // key-window transitions to release the global Escape hotkey while
+        // a modal window is up and restore it once the modal goes away.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            NotificationCenter.default.publisher(for: name).sink { [weak self] _ in
+                self?.modalStateChanged()
+            }.store(in: &menuObservers)
+        }
         hotKeys.trigger = { [weak self] key in
             guard let self, self.editingShortcut == nil, self.shortcuts.activeCombo(for: key) != nil else { return }
             if let recording = self.recording, key == .capture || key == .record {
@@ -525,16 +533,31 @@ final class Studio: ObservableObject {
         }
     }
 
-    static func load(_ url: URL) -> Photo? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+    nonisolated private static let maxPixels = 100_000_000.0
+
+    nonisolated private static func decode(_ source: CGImageSource) -> CGImage? {
+        guard let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = metadata[kCGImagePropertyPixelWidth] as? Int,
               let height = metadata[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, Double(width) * Double(height) <= 100_000_000 else { return nil }
+              width > 0, height > 0, Double(width) * Double(height) <= maxPixels else { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                         kCGImageSourceCreateThumbnailWithTransform: true,
                                         kCGImageSourceThumbnailMaxPixelSize: max(width, height)]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map(Photo.init)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    nonisolated static func loadImage(_ url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return decode(source)
+    }
+
+    nonisolated static func loadImage(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return decode(source)
+    }
+
+    static func load(_ url: URL) -> Photo? {
+        loadImage(url).map(Photo.init)
     }
 
     func openImage() {
@@ -547,35 +570,68 @@ final class Studio: ObservableObject {
     }
 
     func open(_ url: URL) {
-        guard let photo = Self.load(url) else {
-            warn("无法打开图片", "请使用有效的图片文件，且图片不超过 1 亿像素。")
-            return
+        guard !busy else { return }
+        busy = true
+        Task { [self] in
+            let pixels = await Task.detached(priority: .userInitiated) { Self.loadImage(url) }.value
+            busy = false
+            guard let pixels else {
+                warn("无法打开图片", "请使用有效的图片文件，且图片不超过 1 亿像素。")
+                return
+            }
+            deliver(Shot(url.lastPathComponent, photo: Photo(pixels)), to: .edit)
         }
-        deliver(Shot(url.lastPathComponent, photo: photo), to: .edit)
+    }
+
+    private static func clipboardImageData(from board: NSPasteboard) -> Data? {
+        let types = board.types ?? []
+        let ranked = types.compactMap { type -> (Int, NSPasteboard.PasteboardType)? in
+            if type == .png { return (0, type) }
+            if type == .tiff { return (1, type) }
+            if type == .pdf || UTType(type.rawValue)?.conforms(to: .image) == true { return (2, type) }
+            return nil
+        }.sorted { $0.0 < $1.0 }
+        for (_, type) in ranked {
+            if let data = board.data(forType: type), !data.isEmpty { return data }
+        }
+        return nil
     }
 
     func clipboard(pin: Bool) {
-        guard let image = NSImage(pasteboard: .general),
-              let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard !busy, NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
+        guard let data = Self.clipboardImageData(from: imagePasteboard) else {
             if window?.isVisible == true { notify("剪贴板里没有图片") }
             else { warn("剪贴板里没有图片", "请先复制一张图片，再使用剪贴板贴图。") }
             return
         }
-        let shot = Shot("剪贴板图片", photo: Photo(pixels))
-        if pin {
-            remember(shot)
-            addPin(shot, pixels: pixels)
-        } else { deliver(shot, to: .edit) }
+        busy = true
+        Task { [self] in
+            let pixels = await Task.detached(priority: .userInitiated) { Self.loadImage(data) }.value
+            busy = false
+            guard let pixels else {
+                warn("无法读取剪贴板图片", "请确认剪贴板里是一张不超过 1 亿像素的有效图片。")
+                return
+            }
+            let shot = Shot("剪贴板图片", photo: Photo(pixels))
+            if pin {
+                remember(shot)
+                addPin(shot, pixels: pixels)
+            } else { deliver(shot, to: .edit) }
+        }
     }
 
     func output(_ destination: Destination) {
         guard editor.prepareForOutput(), let shot = current else { return }
+        if destination == .edit {
+            show()
+            return
+        }
         guard let image = shot.photo.render(shot.marks) else {
             warn("无法生成图片", "图片过大或可用内存不足。")
             return
         }
         switch destination {
-        case .edit: show()
+        case .edit: break
         case .pin:
             addPin(shot, pixels: image)
             closeEditor()
@@ -617,8 +673,16 @@ final class Studio: ObservableObject {
         return pins.first { $0.windowNumber == number && $0.isVisible && $0.frame.containsScreenPoint(point) }
     }
 
+    private func modalStateChanged() {
+        refreshEscape()
+        // NSApp.modalWindow may still be set when the modal window resigns
+        // key; re-check after the modal session has unwound.
+        DispatchQueue.main.async { [weak self] in self?.refreshEscape() }
+    }
+
     func refreshEscape() {
-        hotKeys.enableEscape(!trackingMenu && (scrolling != nil || hoveredPin(at: NSEvent.mouseLocation) != nil))
+        let modal = NSApp.modalWindow != nil || window?.attachedSheet != nil
+        hotKeys.enableEscape(!trackingMenu && !modal && (scrolling != nil || hoveredPin(at: NSEvent.mouseLocation) != nil))
     }
 
     // A new pin may appear under a stationary pointer. WindowServer can still

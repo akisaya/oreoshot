@@ -32,6 +32,9 @@ struct KeyCombo: Equatable, Codable {
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20
     ]
+    // Fallback names for the ANSI key codes. Display labels are translated
+    // through the active keyboard layout so Dvorak/AZERTY users see the
+    // character their physical key actually produces.
     private static let names: [UInt32: String] = {
         var names = [UInt32: String]()
         for (i, key) in functionKeys.enumerated() { names[UInt32(key)] = "F" + String(i + 1) }
@@ -45,6 +48,66 @@ struct KeyCombo: Equatable, Codable {
         names[UInt32(kVK_DownArrow)] = "↓"
         return names
     }()
+
+    private static let specialNames: [UInt32: String] = [
+        UInt32(kVK_Return): "↩", UInt32(kVK_Tab): "⇥", UInt32(kVK_Space): "空格",
+        UInt32(kVK_LeftArrow): "←", UInt32(kVK_RightArrow): "→",
+        UInt32(kVK_UpArrow): "↑", UInt32(kVK_DownArrow): "↓"
+    ]
+
+    private final class LayoutCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var sourceID = ""
+        private var values: [UInt32: String] = [:]
+
+        func name(for code: UInt32) -> String? {
+            lock.lock()
+            defer { lock.unlock() }
+            let sources = [
+                TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+                TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
+            ]
+            for source in sources.compactMap({ $0 }) {
+                guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { continue }
+                let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID).map {
+                    Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String
+                } ?? ""
+                if id != sourceID {
+                    sourceID = id
+                    values.removeAll(keepingCapacity: true)
+                }
+                if let cached = values[code] { return cached }
+                let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+                guard let translated = Self.translate(data, code: code) else { return nil }
+                values[code] = translated
+                return translated
+            }
+            return nil
+        }
+
+        private static func translate(_ data: Data, code: UInt32) -> String? {
+            let text: String? = data.withUnsafeBytes { raw in
+                guard let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+                var deadKeyState: UInt32 = 0
+                var characters = [UniChar](repeating: 0, count: 8)
+                var length = 0
+                let status = UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), 0,
+                                            UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                            &deadKeyState, characters.count, &length, &characters)
+                guard status == noErr, length > 0 else { return nil }
+                return String(utf16CodeUnits: characters, count: length)
+            }
+            guard let text, !text.isEmpty,
+                  text.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 }) else { return nil }
+            return text
+        }
+    }
+
+    private static let layoutCache = LayoutCache()
+
+    private static func layoutName(for code: UInt32) -> String? {
+        layoutCache.name(for: code)
+    }
 
     init(code: UInt32, mask: UInt32) {
         self.code = code
@@ -67,7 +130,8 @@ struct KeyCombo: Equatable, Codable {
     }
 
     var label: String {
-        modifiers.map(\.symbol).joined() + (Self.names[code] ?? "?")
+        let name = Self.specialNames[code] ?? Self.layoutName(for: code)?.uppercased() ?? Self.names[code] ?? "?"
+        return modifiers.map(\.symbol).joined() + name
     }
 
     var menuModifiers: NSEvent.ModifierFlags {
@@ -88,7 +152,7 @@ struct KeyCombo: Equatable, Codable {
             if let index = Self.functionKeys.firstIndex(of: Int(code)) {
                 return String(UnicodeScalar(NSF1FunctionKey + index)!)
             }
-            return Self.names[code]?.lowercased() ?? ""
+            return Self.layoutName(for: code)?.lowercased() ?? Self.names[code]?.lowercased() ?? ""
         }
     }
 
